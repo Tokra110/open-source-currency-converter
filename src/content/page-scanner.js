@@ -49,8 +49,6 @@ var PageScanner = (() => {
   let rates = null;
   let enabled = false;
   let running = false;
-  /** Records everything in debug mode, otherwise null. */
-  let log = null;
 
   // ---------------------------------------------------------------------------
   // Converted texts
@@ -95,10 +93,6 @@ var PageScanner = (() => {
     group.reference = new WeakRef(group);
     live.add(group.reference);
     priceCount += group.prices;
-    log?.addText('converted', group.parts[0].node, {
-      from: group.parts.map(({ source }) => source).join(' | '),
-      to: group.parts.map(({ shown }) => shown).join(' | '),
-    });
   }
 
   function write(group) {
@@ -117,13 +111,6 @@ var PageScanner = (() => {
     group.label = group.shorterLabel;
     group.shorterLabel = null;
     write(group);
-    log?.addText('shortened', group.parts[0].node, { to: group.parts.map(({ shown }) => shown).join(' | ') });
-  }
-
-  /** The price stays as it is. @returns {null} */
-  function leave(node, price, why) {
-    log?.addLeft(node, price, why);
-    return null;
   }
 
   /** Forget a conversion and give the site its own texts back. */
@@ -166,7 +153,6 @@ var PageScanner = (() => {
     if (page && pageUrl === window.location.href) return;
     page = PageContext.fromDocument(document, window.location);
     pageUrl = window.location.href;
-    log?.add('address', { address: pageUrl });
   }
 
   const isVisible = node => !!node.parentElement?.checkVisibility();
@@ -283,14 +269,11 @@ var PageScanner = (() => {
 
   /** What stands on the page instead of a price, or null when the price stays. */
   function replacementFor(node, detection, lengths) {
-    const { original } = detection;
-    if (detection.isRate) return leave(node, original, 'exchange rate');
+    if (detection.isRate) return null;
     const currency = resolveCurrency(node, detection, lengths);
-    if (!currency) return leave(node, original, 'money without a rate, or two currencies nearby');
-    if (currency === settings.targetCurrency) return leave(node, original, `already ${currency}`);
+    if (!currency || currency === settings.targetCurrency) return null;
     const amount = convertAmount(detection.amount, currency, settings.targetCurrency, rates);
-    if (amount === null) return leave(node, original, `no rate for ${currency}`);
-    if (isRateOfTheDay(detection, currency)) return leave(node, original, 'exchange rate of the day');
+    if (amount === null || isRateOfTheDay(detection, currency)) return null;
     const options = { ...detection, outputFormat: settings.outputFormat };
     const mayBeShort = settings.shortAmounts && !detection.compact;
     return {
@@ -298,7 +281,7 @@ var PageScanner = (() => {
       end: detection.end,
       value: formatConvertedPrice(amount, settings.targetCurrency, options),
       short: mayBeShort ? formatConvertedPrice(amount, settings.targetCurrency, { ...options, short: true }) : null,
-      original: original.replace(/([$£¥฿₠-₿])\n/g, '$1').replace(/\s+/g, ' '),
+      original: detection.original.replace(/([$£¥฿₠-₿])\n/g, '$1').replace(/\s+/g, ' '),
       currency,
     };
   }
@@ -369,7 +352,7 @@ var PageScanner = (() => {
     const texts = [];
     for (const root of roots) collectTexts(root, texts);
     return {
-      texts, since: performance.now(), read: 0, previous: null, words: new Map(), splits: [], found: [], equalSigns: [],
+      texts, read: 0, previous: null, words: new Map(), splits: [], found: [], equalSigns: [],
       written: 0, splitsWritten: 0, claimed: new Set(), lengths: new Map(),
     };
   }
@@ -400,10 +383,7 @@ var PageScanner = (() => {
     if (word) word.isRead = true;
     const source = word ? word.text : own;
     const text = source.trim();
-    if (source.length > MAX_TEXT_LENGTH) {
-      log?.note(node, 'text too long');
-      return;
-    }
+    if (source.length > MAX_TEXT_LENGTH) return;
     if (!groups.has(node) && outputs.has(source)) {
       const original = outputs.get(source);
       if (original && !isOffLimits(node)) {
@@ -417,7 +397,6 @@ var PageScanner = (() => {
     const previous = job.previous;
     const detections = HAS_DIGIT.test(text) ? detect(source, true) : [];
     const letters = word?.letters || [node];
-    if (log && !detections.length) letters.forEach(letter => log.note(letter, 'no price seen'));
     const current = {
       first: letters[0],
       last: letters[letters.length - 1],
@@ -649,27 +628,25 @@ var PageScanner = (() => {
   function convertSplit(job, { first, second }) {
     if (job.claimed.has(first) && job.claimed.has(second)) return null;
     if (!first.isConnected || !second.isConnected) return null;
-    const words = new Map();
-    const pair = log && [...new Set([first, second].map(node => wordOf(node, words)?.text || sourceOf(node).trim()))].join(' | ');
     const link = connection(first, second);
-    if (!link) return leave(first, pair, 'too far from each other');
-    if (belongsElsewhere(first, second, link.scope)) return leave(first, pair, 'the sign belongs to another number');
-    if (isOffLimits(first) || isOffLimits(second)) return leave(first, pair, 'code, or a place to write');
+    if (!link || belongsElsewhere(first, second, link.scope)) return null;
+    if (isOffLimits(first) || isOffLimits(second)) return null;
 
+    const words = new Map();
     const around = gatherPieces(first, second, words);
     const reading = readPieces(around, first, second, words) ||
       readPieces(around.filter(node => link.scope.contains(node)), first, second, words);
-    if (!reading) return leave(first, pair, 'no price when read together');
+    if (!reading) return null;
 
     const { nodes, texts, joined, detections, main } = reading;
     const pieces = SplitPrice.touched(joined, main);
     const isDone = pieces.every(index => isConverted(nodes[index]));
-    if (pieces.some(index => job.claimed.has(nodes[index]))) return isDone ? null : leave(first, pair, 'a part of another price');
+    if (pieces.some(index => job.claimed.has(nodes[index]))) return null;
     const isRate = detections.some(other => other !== main && (areRates(main, other) || areRates(other, main)));
     if (isRate || isSuspiciousSplit(main, pieces, texts, nodes, words)) {
       // What stands around it came later: "$" | "1" has become "$" | "1" | "8" | "0".
       if (isDone) pieces.forEach(index => groups.has(nodes[index]) && release(groups.get(nodes[index])));
-      return leave(first, pair, isRate ? 'exchange rates' : 'does not look like one price');
+      return null;
     }
     if (isDone) return null; // nothing changed since
     if (main.currencies.length === 1) page.noteCurrency(main.currencies[0]);
@@ -693,14 +670,10 @@ var PageScanner = (() => {
 
   function convertText(job, { node, source, detections }) {
     if (job.claimed.has(node) || !node.isConnected || sourceOf(node) !== source || isConverted(node)) return null;
-    if (isOffLimits(node)) return leave(node, detections[0].original, 'code, or a place to write');
+    if (isOffLimits(node)) return null;
 
     // Proof for an unclear mark may have turned up after the text was read.
     const sure = detections.every(detection => detection.sure) ? detections : detect(source);
-    if (log && sure !== detections) {
-      detections.filter(({ start }) => !sure.some(price => price.start === start))
-        .forEach(({ original }) => leave(node, original, 'needs proof that the page uses this currency'));
-    }
     const replacements = sure.map(detection => replacementFor(node, detection, job.lengths)).filter(Boolean);
     if (!replacements.length) return null;
     return createGroup([node], replacements, isInSentence(node, source, replacements), (values) => {
@@ -713,8 +686,6 @@ var PageScanner = (() => {
       return [shown + source.slice(position)];
     });
   }
-
-  const MANY_TEXTS = 20;
 
   /** Work on a job until it is done or the time is up. @returns {boolean} done */
   function advance(job, hasTime) {
@@ -739,7 +710,6 @@ var PageScanner = (() => {
       if (isTimeUp()) done = false;
     }
     showAll(converted);
-    if (done && job.texts.length >= MANY_TEXTS) log?.add('read', { texts: job.texts.length, took: Math.round(performance.now() - job.since) });
     return done;
   }
 
@@ -896,7 +866,7 @@ var PageScanner = (() => {
 
   function schedule() {
     if (idleHandle !== null || (!job && !waiting.size)) return;
-    idleHandle = window.requestIdleCallback(recorded((deadline) => {
+    idleHandle = window.requestIdleCallback((deadline) => {
       idleHandle = null;
       const end = performance.now() + SLICE_MS;
       const hasTime = () => performance.now() < end || (!deadline.didTimeout && deadline.timeRemaining() > 2);
@@ -908,19 +878,7 @@ var PageScanner = (() => {
         if (advance(job, hasTime)) job = null;
       }
       schedule();
-    }), { timeout: IDLE_TIMEOUT_MS });
-  }
-
-  /** Mistakes of our own go into the recording too. */
-  function recorded(callback) {
-    return (...args) => {
-      try {
-        callback(...args);
-      } catch (error) {
-        log?.addError(error);
-        throw error;
-      }
-    };
+    }, { timeout: IDLE_TIMEOUT_MS });
   }
 
   /** Without the nodes that left the page or lie inside another one. */
@@ -986,15 +944,12 @@ var PageScanner = (() => {
   function onRewrite(node, group) {
     const part = partOf(node);
     if (node.nodeValue === part.shown) return;
-    log?.addText('site wrote', node, { was: part.source, now: node.nodeValue });
     if (node.nodeValue !== part.source) unsettle(group);
     if (isFight(node)) {
-      log?.addText('gave up', node, { now: node.nodeValue });
       const text = node.nodeValue;
       release(group);
       node.nodeValue = text;
       abandoned.add(node);
-      log?.note(node, 'given up, the site insists on its text');
       return;
     }
     part.source = node.nodeValue;
@@ -1004,7 +959,6 @@ var PageScanner = (() => {
   /** The site replaced the text node of a converted price: the new node takes the place of the old one. */
   function adopt(node, group) {
     const [part] = group.parts;
-    log?.addText('site replaced', node, { was: part.source, now: node.nodeValue });
     if (node.nodeValue !== part.source) unsettle(group);
     groups.delete(part.node);
     part.node = node;
@@ -1018,7 +972,7 @@ var PageScanner = (() => {
     if (!unsettled.size) settleSince = now;
     unsettled.add(group);
     clearTimeout(settleTimer);
-    settleTimer = setTimeout(recorded(settle), Math.min(SETTLE_MS, Math.max(0, settleSince + SETTLE_MAX_MS - now)));
+    settleTimer = setTimeout(settle, Math.min(SETTLE_MS, Math.max(0, settleSince + SETTLE_MAX_MS - now)));
   }
 
   function settle() {
@@ -1104,16 +1058,11 @@ var PageScanner = (() => {
       if (tooltip?.contains(record.target)) continue;
       if (record.type === 'characterData') {
         const group = groups.get(record.target);
-        if (group) {
-          onRewrite(record.target, group);
-        } else {
-          log?.addRewrite(record.target);
-          added.add(record.target);
-        }
+        if (group) onRewrite(record.target, group);
+        else added.add(record.target);
         continue;
       }
 
-      log?.addSiteChange(record);
       let replaced = null;
       for (const node of record.removedNodes) {
         if (node.isConnected) continue;
@@ -1159,9 +1108,7 @@ var PageScanner = (() => {
       watch(element.shadowRoot);
       late.push(element.shadowRoot);
     }
-    if (!late.length) return;
-    log?.add('found late', { shadowRoots: late.length });
-    scanNow(late);
+    if (late.length) scanNow(late);
   }
 
   // ---------------------------------------------------------------------------
@@ -1216,12 +1163,10 @@ var PageScanner = (() => {
   }
 
   function start() {
-    log?.add('start asked');
     whenPageIsReady(() => {
       if (!enabled || running) return;
       running = true;
-      log?.add('start');
-      observer = new MutationObserver(recorded(onMutations));
+      observer = new MutationObserver(onMutations);
       watched = new WeakSet();
       watch(document);
       document.addEventListener('mouseover', onPointerOver, { capture: true, passive: true });
@@ -1235,7 +1180,6 @@ var PageScanner = (() => {
   function stop() {
     if (!running) return;
     running = false;
-    log?.add('stop');
     observer.disconnect();
     observer = null;
     document.removeEventListener('mouseover', onPointerOver, { capture: true });
@@ -1271,7 +1215,6 @@ var PageScanner = (() => {
   const SETTINGS_THAT_CHANGE_PRICES = [
     'targetCurrency', 'defaultDollarCurrency', 'defaultYenCurrency', 'defaultKrCurrency', 'numberFormat', 'outputFormat',
     'shortAmounts',
-    'debugMode', // a recording that starts late has to see every price once
   ];
 
   /** Start, stop or refresh. Called with the settings and rates at first and after every change. */
@@ -1280,35 +1223,17 @@ var PageScanner = (() => {
       SETTINGS_THAT_CHANGE_PRICES.some(key => settings?.[key] !== newSettings[key]);
     settings = newSettings;
     rates = newRates;
-    log = settings.debugMode ? DebugLog : null;
     enabled = shouldBeEnabled();
     if (!enabled) {
       stop();
     } else if (!running) {
       start();
     } else if (changed) {
-      log?.add('refresh');
       cancelWork();
       restoreAll();
       scanNow([document.body]);
     }
   }
 
-  /** For the report of the debug mode. */
-  function describe() {
-    return {
-      enabled,
-      running,
-      hasRates: !!rates,
-      isSensitiveFrame: isSensitiveEmbeddedFrame(document, window),
-      prices: priceCount,
-      waiting: waiting.size + (job ? 1 : 0),
-      page: page && page.describe(),
-    };
-  }
-
-  return {
-    update, restoreAll, getReplacementCount: () => priceCount, isSensitiveEmbeddedFrame,
-    sourceOf, isConverted, isOffLimits, describe, // for the debug mode
-  };
+  return { update, restoreAll, getReplacementCount: () => priceCount, isSensitiveEmbeddedFrame };
 })();

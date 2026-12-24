@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const { ROOT } = require('./load.js');
 
 const LATE = ['elements', 'texts', 'other-texts', 'new-texts', 'style'].map(way => `layouts?late=${way}`);
-const PAGES = process.argv.length > 2 ? process.argv.slice(2) : ['layouts', ...LATE, 'changes', 'short', 'selection', 'report', 'popup'];
+const PAGES = process.argv.length > 2 ? process.argv.slice(2) : ['layouts', ...LATE, 'changes', 'short', 'selection', 'popup'];
 const TIMEOUT_MS = 30000;
 const CONTENT_TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',

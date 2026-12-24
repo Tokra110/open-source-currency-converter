@@ -21,7 +21,6 @@
       console.warn('[OpenSourceCurrencyConverter] Failed to load settings:', err);
     }
     settings ||= { ...DEFAULT_SETTINGS, ...stored }; // a change that came in meanwhile is newer
-    DebugLog.turn(settings.debugMode);
     await updateScanner();
   }
 
@@ -63,7 +62,6 @@
     const newRates = area === 'local' && changes[STORAGE_KEYS.RATES]?.newValue;
     if (newSettings) {
       settings = { ...DEFAULT_SETTINGS, ...newSettings.newValue };
-      DebugLog.turn(settings.debugMode);
       if (!isEnabledHere()) CurrencyTooltip.remove();
     }
     if (newRates) ratesPromise = Promise.resolve(newRates);
@@ -144,7 +142,6 @@
     const detection = CurrencyDetector.detectCurrency(text, settings.numberFormat, { page });
     const named = detection?.currencies.length > 1 ? codeNearby(range, detection.currencies) : null;
     const currency = named || (detection && page.resolve(detection));
-    if (DebugLog.isOn) DebugLog.add('selected', { says: text, price: detection?.original, currency });
     if (!detection || currency === null) return; // null: money without a rate
 
     const request = selectionTimer;

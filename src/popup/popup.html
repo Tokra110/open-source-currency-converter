@@ -60,16 +60,6 @@
             </label>
         </div>
 
-        <!-- Debug mode -->
-        <section id="reportSection" hidden>
-            <label class="title" for="reportNote">Report a problem on this page</label>
-            <div class="report-row">
-                <input type="text" id="reportNote" class="field" placeholder="What is wrong?" autocomplete="off">
-                <button id="reportBtn" class="button" type="button">Save report</button>
-            </div>
-            <p id="reportHint" class="hint" role="status">To point at a price, select it on the page first.</p>
-        </section>
-
         <footer>
             <p>
                 <span>European Central Bank rates</span>
@@ -89,6 +79,10 @@
         <input type="search" id="currencySearch" class="field" placeholder="Search by name, code or sign" autocomplete="off"
             spellcheck="false" role="combobox" aria-label="Search currencies" aria-autocomplete="list" aria-expanded="true"
             aria-controls="currencyList">
+        <button id="listBack" class="back" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" d="M11 4.5 3.5 12l7.5 7.5M4 12h17" /></svg>
+            <span>Back</span>
+        </button>
         <ul id="currencyList" class="scroll" role="listbox" aria-label="Currencies"></ul>
         <p id="noCurrency" class="hint" hidden>No currency matches. Only those that the European Central Bank has a rate for are here.</p>
     </section>
@@ -164,17 +158,6 @@
                 <h3>Sites that are off</h3>
                 <p id="disabledSitesEmpty" class="hint">None. Open a site and switch it off in the main view.</p>
                 <ul id="disabledSitesList"></ul>
-            </section>
-
-            <section class="group">
-                <h3>Problems</h3>
-                <label class="row">
-                    <span class="row-text">
-                        <span class="title">Debug mode</span>
-                        <span class="hint">Records what happens to the prices of each page, so that you can save a report in the main view.</span>
-                    </span>
-                    <input type="checkbox" role="switch" class="switch" id="debugMode">
-                </label>
             </section>
         </div>
     </section>

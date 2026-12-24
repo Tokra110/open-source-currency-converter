@@ -223,12 +223,8 @@ var DEFAULT_SETTINGS = {
   extensionEnabled: true, // Master toggle
   conversionMode: 'auto', // 'auto' (wholescan) or 'interactive' (tooltip)
   disabledDomains: [], // List of domains where extension is disabled
-  shortAmounts: true, // Write 283,636 Ft as 284k Ft where the whole amount is too long
-  debugMode: false // Record what happens to the prices, for a report from the popup
+  shortAmounts: true // Write 283,636 Ft as 284k Ft where the whole amount is too long
 };
-
-/** The popup asks a page for its recording through a connection with this name. */
-var REPORT_PORT = 'report';
 
 function getSiteHostname(locationValue) {
   const ancestorOrigins = locationValue?.ancestorOrigins;

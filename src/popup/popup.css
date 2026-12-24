@@ -53,10 +53,6 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-body.debug-mode {
-    height: 598px; /* Chrome shows 600 at most */
-}
-
 button,
 input,
 select {
@@ -151,9 +147,11 @@ h2 {
     background: none;
 }
 
-/* Words next to a switch or in a button: the capitals in the middle, not the whole line. */
+/* Words next to a switch, in a button or in a row: the capitals in the middle, not the whole line. */
 #powerText,
-.button {
+.button,
+#listBack span,
+#currencyList span {
     text-box: trim-both cap alphabetic;
 }
 
@@ -166,7 +164,7 @@ h2 {
     height: 21px;
 }
 
-.back {
+.bar .back {
     margin-left: -8px;
 }
 
@@ -435,28 +433,6 @@ footer p span {
     scrollbar-width: thin;
 }
 
-/* The report of the debug mode */
-
-#reportSection {
-    margin-top: auto;
-    padding: 11px 0 12px;
-    border-top: 1px solid var(--line);
-}
-
-#reportSection:not([hidden]) + footer {
-    margin-top: 0;
-}
-
-.report-row {
-    display: flex;
-    gap: 8px;
-    margin: 6px 0;
-}
-
-.report-row .field {
-    flex: 1;
-}
-
 /* Choosing a currency */
 
 #currencySearch {
@@ -468,12 +444,16 @@ footer p span {
 }
 
 #currencyList {
+    border-top: 1px solid var(--line);
     list-style: none;
 }
 
+/* The first row takes you back. It stays when the others scroll. */
+#listBack,
 #currencyList li {
     display: grid;
     grid-template-columns: 52px 1fr auto;
+    flex: none;
     align-items: center;
     height: 42px;
     margin: 0 -10px;
@@ -482,6 +462,23 @@ footer p span {
     cursor: pointer;
 }
 
+#listBack {
+    border: 0;
+    background: none;
+    font-weight: 650;
+    text-align: left;
+}
+
+#listBack svg {
+    width: 21px;
+    height: 21px;
+}
+
+#noCurrency {
+    margin-top: 8px;
+}
+
+#listBack:hover,
 #currencyList li:hover,
 #currencyList li.active {
     background: var(--fill);

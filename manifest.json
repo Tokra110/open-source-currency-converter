@@ -36,7 +36,6 @@
         "src/content/page-context.js",
         "src/content/split-price.js",
         "src/content/tooltip.js",
-        "src/content/debug-log.js",
         "src/content/page-scanner.js",
         "src/content/content.js"
       ],

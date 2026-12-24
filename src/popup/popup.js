@@ -38,7 +38,7 @@ function describeTime(date) {
 
 document.addEventListener('DOMContentLoaded', async () => {
     const element = id => document.getElementById(id);
-    const SWITCHES = ['extensionEnabled', 'shortAmounts', 'debugMode'];
+    const SWITCHES = ['extensionEnabled', 'shortAmounts'];
     const SELECTS = ['defaultDollarCurrency', 'defaultYenCurrency', 'defaultKrCurrency', 'numberFormat', 'outputFormat'];
     const MESSAGE_MS = 4000;
 
@@ -46,9 +46,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const list = element('currencyList');
     const ratesStatus = element('ratesStatus');
     const syncBtn = element('syncBtn');
-    const reportNote = element('reportNote');
-    const reportBtn = element('reportBtn');
-    const reportHint = element('reportHint');
 
     const storedSettings = async () => ({
         ...DEFAULT_SETTINGS,
@@ -101,7 +98,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ---------------------------------------------------------------------------
 
     function render() {
-        const { targetCurrency, extensionEnabled, conversionMode, disabledDomains, debugMode } = settings;
+        const { targetCurrency, extensionEnabled, conversionMode, disabledDomains } = settings;
         const isSiteOn = !disabledDomains.includes(currentHostname);
 
         SWITCHES.forEach((id) => { element(id).checked = settings[id]; });
@@ -111,8 +108,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         element('powerText').textContent = extensionEnabled ? 'On' : 'Off';
         element('controls').inert = !extensionEnabled;
         document.body.classList.toggle('is-off', !extensionEnabled || !isSiteOn);
-        document.body.classList.toggle('debug-mode', debugMode);
-        element('reportSection').hidden = !debugMode;
 
         element('targetCode').textContent = targetCurrency;
         element('targetSign').textContent = CURRENCY_CODE_TO_SYMBOL[targetCurrency];
@@ -171,7 +166,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         list.querySelector('.active').scrollIntoView({ block: 'center' });
     });
     for (const [view, opener] of [['settingsView', 'openSettings'], ['currencyView', 'openCurrencies']]) {
-        element(view).querySelector('.back').addEventListener('click', () => showMain(element(opener)));
+        element(view).querySelectorAll('.back').forEach(button => button.addEventListener('click', () => showMain(element(opener))));
         element(view).addEventListener('keydown', (event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault(); // it would close the popup
@@ -272,102 +267,4 @@ document.addEventListener('DOMContentLoaded', async () => {
             syncBtn.disabled = false;
         }
     });
-
-    // ---------------------------------------------------------------------------
-    // Debug mode
-    // ---------------------------------------------------------------------------
-
-    reportBtn.addEventListener('click', saveReport);
-    reportNote.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') saveReport();
-    });
-
-    /** Save what the page recorded as a file. Nothing is sent anywhere. */
-    async function saveReport() {
-        if (reportBtn.disabled) return;
-        reportBtn.disabled = true;
-        reportHint.textContent = 'Collecting...';
-        try {
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            const frames = tab ? await collectFrameReports(tab.id) : [];
-            if (frames.length) {
-                await writeReport(frames);
-                reportHint.textContent = 'Saved to your downloads.';
-            } else {
-                reportHint.textContent = 'Nothing recorded here. Reload the page first.';
-            }
-        } catch (err) {
-            console.error(err);
-            reportHint.textContent = 'The report could not be saved.';
-        } finally {
-            reportBtn.disabled = false;
-        }
-    }
-
-    /**
-     * Ask every frame of the page for its recording. A frame says first that it is
-     * preparing one, so that a slow frame is not missed. Resolves to an empty list when
-     * nobody answers: a page of the browser itself, or one that is older than the extension.
-     */
-    function collectFrameReports(tabId) {
-        const NO_ANSWER_MS = 1000;
-        const LAST_ANSWER_MS = 250;
-        const GIVE_UP_MS = 10000;
-        return new Promise((resolve) => {
-            const frames = [];
-            let preparing = 0;
-            let timer = setTimeout(finish, NO_ANSWER_MS);
-            const giveUpTimer = setTimeout(finish, GIVE_UP_MS);
-            const port = chrome.tabs.connect(tabId, { name: REPORT_PORT });
-
-            function finish() {
-                clearTimeout(timer);
-                clearTimeout(giveUpTimer);
-                port.disconnect();
-                resolve(frames);
-            }
-
-            port.onMessage.addListener(({ type, frame }) => {
-                clearTimeout(timer);
-                if (type === 'preparing') {
-                    preparing++;
-                } else {
-                    preparing--;
-                    frames.push(frame);
-                }
-                if (preparing === 0) timer = setTimeout(finish, LAST_ANSWER_MS);
-            });
-            port.onDisconnect.addListener(() => {
-                void chrome.runtime.lastError; // nobody there
-                finish();
-            });
-        });
-    }
-
-    async function writeReport(frames) {
-        const synced = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-        const local = await chrome.storage.local.get([STORAGE_KEYS.RATES, STORAGE_KEYS.RATES_TIMESTAMP]);
-        // The list of disabled sites concerns no one else.
-        const { disabledDomains, ...usedSettings } = { ...DEFAULT_SETTINGS, ...synced[STORAGE_KEYS.SETTINGS] };
-        const now = new Date();
-        const report = {
-            note: reportNote.value.trim(),
-            version: chrome.runtime.getManifest().version,
-            browser: navigator.userAgent,
-            languages: navigator.languages,
-            saved: now.toISOString(),
-            settings: usedSettings,
-            isSiteDisabled: disabledDomains.includes(currentHostname),
-            ratesFrom: local[STORAGE_KEYS.RATES_TIMESTAMP],
-            rates: local[STORAGE_KEYS.RATES],
-            frames: frames.sort((a, b) => Number(!!b.isTop) - Number(!!a.isTop)),
-        };
-
-        const time = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 1)], { type: 'application/json' }));
-        link.download = `currency-report-${currentHostname || 'page'}-${time}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    }
 });

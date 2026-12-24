@@ -33,7 +33,6 @@ async function open(settings, local) {
       },
     },
     CurrencyTooltip: { remove: () => {} },
-    DebugLog: { turn: () => {} },
     PageScanner: { update: (...args) => calls.updates.push(args) },
   });
   await settle();

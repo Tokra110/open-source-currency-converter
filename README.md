@@ -50,7 +50,6 @@ The gear opens the settings:
 - **Numbers:** Configure how prices are read and converted amounts are shown.
 - **Shorten long amounts:** On by default. Writes amounts in forint, yen, won, rupiah, or króna with `k` or `M` where the full amount is much longer than the original price or does not fit. Sentences keep the full amount, and hovering always shows it.
 - **Sites that are off:** Review sites and turn them on again from one list.
-- **Debug mode:** Record what happens to the prices of each page. See [Reporting a problem](#reporting-a-problem).
 
 ## How it works
 
@@ -65,14 +64,6 @@ Dynamic page updates, embedded frames, and open shadow roots are followed as the
 ### Only what I select
 
 Select text containing a currency amount. A price tag appears next to the selection with the converted amount. For an ambiguous symbol, the tag lets you switch between the possible source currencies. You can also copy the converted value.
-
-## Reporting a problem
-
-1. Switch on **Debug mode** in the settings and reload the page.
-2. When a price is wrong, select it on the page to point at it.
-3. Open the popup, write what is wrong, and choose **Save report**.
-
-The report is a file in your downloads. It holds the address of the page, its texts that contain numbers, what the extension did to them, and your settings. Nothing is sent anywhere, so look through the file before you attach it to an [issue](https://github.com/Tokra110/open-source-currency-converter/issues). `node scripts/read-report.js <file>` shows it in a short form.
 
 ## Rate source
 

@@ -9,41 +9,16 @@
 <script>
   /**
    * The popup with its own scripts, in a window that has the stand-in for the browser's
-   * functions. `page` answers for the frames of the page that is open behind it.
+   * functions.
    */
-  const page = { frames: null };
   delete stored.sync.settings.shortAmounts; // somebody who has never seen this switch
-  const files = [];
-  const contents = [];
 
-  chrome.runtime.getManifest = () => ({ version: '9.8.7' });
   chrome.storage.sync.set = async values => store('sync', values);
   let answer = { status: 'success' }; // of the service worker, when it is asked for new rates
   chrome.runtime.sendMessage = async () => answer;
   chrome.tabs = {
     query: async () => [{ id: 7, url: 'https://shop.example/cart?item=1' }],
-    connect: (tabId, { name }) => {
-      const listeners = { message: [], disconnect: [] };
-      setTimeout(() => {
-        if (tabId !== 7 || name !== REPORT_PORT || !page.frames) listeners.disconnect.forEach(listener => listener());
-        for (const { after, frame } of page.frames || []) {
-          listeners.message.forEach(listener => listener({ type: 'preparing' }));
-          setTimeout(() => listeners.message.forEach(listener => listener({ type: 'report', frame })), after);
-        }
-      }, 10);
-      return {
-        onMessage: { addListener: listener => listeners.message.push(listener) },
-        onDisconnect: { addListener: listener => listeners.disconnect.push(listener) },
-        disconnect: () => {},
-      };
-    },
   };
-  const createObjectURL = URL.createObjectURL.bind(URL);
-  URL.createObjectURL = (blob) => {
-    contents.push(blob);
-    return createObjectURL(blob);
-  };
-  HTMLAnchorElement.prototype.click = function click() { files.push(this.download); };
 
   const element = id => document.getElementById(id);
   const settingsNow = () => stored.sync.settings;
@@ -94,6 +69,13 @@
     check('the list opens at the current currency', [view(), document.activeElement.id, row.top > 100 && row.bottom < height(), fits()], ['currencyView', 'currencySearch', true, true]);
     check('which is marked', [...document.querySelectorAll('#currencyList [aria-selected="true"]')].map(textOf), ['FtHungarian forintHUF']);
 
+    const back = element('listBack').getBoundingClientRect();
+    check('Back is the row on top of the list', [textOf(element('listBack')), element('currencyList').getBoundingClientRect().top - back.bottom, back.height === row.height, back.left === row.left],
+      ['Back', 0, true, true]);
+    element('listBack').click();
+    check('and leads to the main view', [view(), document.activeElement.id, settingsNow().targetCurrency], ['mainView', 'openCurrencies', 'HUF']);
+    element('openCurrencies').click();
+
     type('dollar');
     check('a search', [currencies(), element('currencySearch').getAttribute('aria-activedescendant')], ['AUD CAD HKD NZD SGD USD', 'currency-AUD']);
     press('ArrowUp');
@@ -107,6 +89,7 @@
     check('no match', [currencies(), element('noCurrency').checkVisibility(), element('currencySearch').getAttribute('aria-activedescendant')], ['', true, '']);
     press('Enter');
     check('Enter does nothing then', view(), 'currencyView');
+    check('the way back stays', [element('listBack').checkVisibility(), fits()], [true, true]);
     check('Escape goes back and does not close the popup', [press('Escape'), view(), settingsNow().targetCurrency], [false, 'mainView', 'CAD']);
 
     element('openCurrencies').click();
@@ -166,35 +149,6 @@
     stored.local.rates = RATES;
   }
 
-  async function checkReport() {
-    check('no report without the debug mode', element('reportSection').checkVisibility(), false);
-    element('debugMode').click();
-    await wait(50);
-    check('now there is one', [settingsNow().debugMode, element('reportSection').checkVisibility(), height(), fits()], [true, true, 598, true]);
-
-    element('reportBtn').click();
-    await waitFor(() => !element('reportBtn').disabled);
-    check('a page that does not answer', [textOf(element('reportHint')), files.length, fits()], ['Nothing recorded here. Reload the page first.', 0, true]);
-
-    changeSettings({ disabledDomains: ['private.example'] });
-    page.frames = [{ after: 20, frame: { address: 'https://ad.example' } }, { after: 600, frame: { address: 'https://shop.example', isTop: true } }];
-    element('reportNote').value = ' The price changes back ';
-    element('reportNote').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    element('reportBtn').click(); // one report is enough
-    await waitFor(() => !element('reportBtn').disabled);
-    check('one file', [files.length, /^currency-report-shop\.example-\d{4}-\d\d-\d\d-\d{6}\.json$/.test(files[0])], [1, true]);
-    check('the popup says so', [textOf(element('reportHint')), fits()], ['Saved to your downloads.', true]);
-    const text = await contents[0].text();
-    const { note, version, settings, rates, frames, isSiteDisabled } = JSON.parse(text);
-    check('what it holds', [note, version, settings.targetCurrency, settings.debugMode, rates.HUF, isSiteDisabled], ['The price changes back', '9.8.7', 'HUF', true, 360, false]);
-    check('the page first, then its frames', frames.map(({ address }) => address), ['https://shop.example', 'https://ad.example']);
-    check('not the list of disabled sites', /private/.test(text), false);
-
-    element('debugMode').click();
-    await wait(50);
-    check('switched off', [settingsNow().debugMode, element('reportSection').checkVisibility(), height()], [false, false, 490]);
-  }
-
   addEventListener('load', async () => {
     const popup = await (await fetch('/src/popup/popup.html')).text();
     document.open(); // the window stays, its listeners go
@@ -206,7 +160,6 @@
       await checkCurrencies();
       await checkSettings();
       await checkRates();
-      await checkReport();
     }));
     document.write(popup.replace('<head>', '<head><base href="/src/popup/">'));
     document.close();

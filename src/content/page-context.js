@@ -145,15 +145,10 @@ var PageContext = (() => {
       return found && allowed(found) ? found : undefined;
     }
 
-    /** For the report of the debug mode. */
-    function describe() {
-      return { hostname, siteHostname, language, declared, countries, guessed: guess, seen: Object.fromEntries(seen) };
-    }
-
     return {
       countries, homeCurrency: COUNTRY_CURRENCY[countries[0]] || null,
       decimalMark, usesPesoSign, language: spoken.language,
-      noteCurrency, usesCurrency, resolve, describe,
+      noteCurrency, usesCurrency, resolve,
     };
   }
 
