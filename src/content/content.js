@@ -64,8 +64,7 @@
     if (newSettings) {
       settings = { ...DEFAULT_SETTINGS, ...newSettings.newValue };
       DebugLog.turn(settings.debugMode);
-      if (isEnabledHere()) CurrencyTooltip.setTheme(settings.theme);
-      else CurrencyTooltip.remove();
+      if (!isEnabledHere()) CurrencyTooltip.remove();
     }
     if (newRates) ratesPromise = Promise.resolve(newRates);
     if (settings && (newSettings || newRates)) updateScanner();
@@ -166,10 +165,9 @@
       convertedAmount,
       targetCurrency: settings.targetCurrency,
       outputFormat: settings.outputFormat,
-      disableAnimations: settings.disableAnimations,
       negativeStyle: detection.negativeStyle,
       compact: detection.compact,
-    }, settings.theme, currency => showConversion(detection, currency, choices, rates));
+    }, currency => showConversion(detection, currency, choices, rates));
   }
 
   document.addEventListener('selectionchange', onSelectionChange);

@@ -8,6 +8,7 @@
     .cards > span { display: inline-block; margin: 0 2px; padding: 0 6px; }
     .wheel { display: inline-block; height: 1.2em; overflow: hidden; }
     .wheel > span { display: block; }
+    #low { position: absolute; top: 700px; }
   </style>
 </head>
 <body>
@@ -27,6 +28,7 @@
 <div id="quantity"><span>2</span> <span>500 €</span></div>
 <div id="switch"><a>USD</a> <a>CAD</a> <b id="unclear">$20.00</b></div>
 <input id="input" value="$33.00">
+<p id="low">€89.90</p>
 
 <script src="helpers.js"></script>
 <!-- content scripts -->
@@ -56,14 +58,30 @@
     check('a price in a sentence', await select('dollar'), ['10.00 USD', '3,273 HUF']);
     check('the stored rates are enough', calls, { sync: 1, local: 1, messages: [] });
     const [box, text] = [tooltip(), element('dollar')].map(item => item.getBoundingClientRect());
-    check('the tooltip is next to the text', Math.min(Math.abs(box.top - text.bottom), Math.abs(box.bottom - text.top)) < 60, true);
+    check('no room above: the tag is below the text', [tooltip().classList.contains('cc-below'), box.top - text.bottom < 20, box.top >= text.bottom], [true, true, true]);
+    check('inside of the window, on whole pixels', [box.left >= 8, box.right <= innerWidth - 8, box.left % 1, box.top % 1], [true, true, 0, 0]);
 
     pills().find(pill => pill.textContent === 'CAD').click();
     await wait(50);
     check('another kind of dollar', shown(), ['10.00 CAD', '2,250 HUF']);
     check('the choice is marked', pills().filter(pill => pill.classList.contains('active')).map(textOf), ['CAD']);
-    changeSettings({ theme: 'dark' });
-    check('another theme', tooltip().classList.contains('cc-theme-dark') && !tooltip().classList.contains('cc-theme-light'), true);
+    tooltip().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    check('a click on the tag leaves it open', shown(), ['10.00 CAD', '2,250 HUF']);
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    check('a click next to it closes it', shown(), null);
+
+    await select('split');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    check('so does Escape', shown(), null);
+    await select('low');
+    const [above, low] = [tooltip(), element('low')].map(item => item.getBoundingClientRect());
+    check('room above: the tag is above the text', [tooltip().classList.contains('cc-below'), low.top - above.bottom < 20, above.bottom <= low.top], [false, true, true]);
+    const loud = document.createElement('style');
+    loud.textContent = 'div { border: 3px dotted red } span { letter-spacing: 9px } button { text-transform: uppercase }';
+    document.head.append(loud);
+    const looks = [...tooltip().querySelectorAll('*')].map(item => getComputedStyle(item));
+    check('the styles of the page stay out', looks.filter(look => look.borderTopStyle === 'dotted' || look.letterSpacing === '9px' || look.textTransform !== 'none').length, 0);
+    loud.remove();
 
     getSelection().removeAllRanges();
     await wait(50);

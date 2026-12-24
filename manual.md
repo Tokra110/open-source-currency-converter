@@ -6,8 +6,19 @@ How the extension is built and why: modes, file layout, tests, release and gotch
 
 The popup offers two modes. The setting is `conversionMode`.
 
-- **Hybrid** (stored as `auto`, the default): writes the converted amounts in place of the prices. Hover shows the original amount. Selecting a price that was left alone opens the tooltip.
-- **Interactive** (`interactive`): the page stays unchanged. Selecting text with a price opens the tooltip with the converted amount.
+- **The whole page** (stored as `auto`, the default, called Hybrid mode in the code and below): writes the converted amounts in place of the prices. Hover shows the original amount. Selecting a price that was left alone shows its tag.
+- **Only what I select** (`interactive`): the page stays unchanged. Selecting text with a price shows a tag with the converted amount.
+
+## Look
+
+Everything is one price tag: solid yellow (`#ffd400`), heavy black print, one corner cut off and a hole for the string. What is around it stays plain, black and white. Yellow means "on".
+
+- **Icon:** a tag with a euro sign whose bars are two arrows. `scripts/draw_icons.py` draws every size separately, so that the edges sit on whole pixels. The 16 px one has no arrow heads and no hole, because they only blur there. Thin lines vanish on a dark toolbar, so keep the solid shape.
+- **Popup:** three views (`mainView`, `currencyView`, `settingsView`), one shown at a time without motion. The size is fixed, because Chrome flickers when a popup changes its size, and 600 px is the most it shows. `render()` puts everything on the screen from `settings`. `is-off` turns the tag grey.
+- **Typeface:** Archivo in `archivo.woff2`, weights 450 to 850, widths 75% to 100%, Latin letters and the currency signs it has (`pyftsubset`, 45 kB). Only the popup uses it. A font for the tag on a page would have to be readable by every site.
+- **Tag for a selected price:** `tooltip.css` resets everything and starts every rule with the id, so that a page cannot restyle it. It sits on whole pixels, which keeps the text sharp.
+- **Words:** say what happens ("Only what I select"), not how it works ("Interactive"). No capitals for labels, no text under 13 px.
+- **Store pictures:** see `store-listing/source/` (not in git).
 
 ## Finding prices
 
@@ -51,16 +62,18 @@ src/content/page-context.js        what the page says about its currency and its
 src/content/split-price.js         prices spread over several elements
 src/content/debug-log.js           the record and the report of the debug mode
 src/content/page-scanner.js        Hybrid mode: reads the page, writes the amounts, follows changes
-src/content/content.js             settings and rates, and the tooltip for a selection
-src/content/tooltip.js             the conversion tooltip near the selection
+src/content/content.js             settings and rates, and the tag for a selection
+src/content/tooltip.js             the price tag next to a selection
 src/shared/constants.js            storage keys, default settings, ECB URL, limits, conversion and formatting
-src/popup/                         settings UI: mode, target currency, formats, per-site toggle, manual sync, saving a report
+src/popup/                         settings UI: target currency, mode, per-site switch, formats, manual update, saving a report
+icons/                             written by scripts/draw_icons.py
 scripts/*.test.js                  the tests
 scripts/detector-examples.js       what is a price and what is not
 scripts/pages/                     the pages that browser.test.js opens
 scripts/read-report.js             shows a report of the debug mode
+scripts/draw_icons.py              draws the icon in every size
 scripts/pack_extension.py          builds the store zip
-store-listing/                     Chrome Web Store text, screenshots and icons
+store-listing/                     Chrome Web Store text, pictures and logos (not in git)
 ```
 
 ## Rates
@@ -75,7 +88,7 @@ store-listing/                     Chrome Web Store text, screenshots and icons
 Run all of them from the repo root: `for file in scripts/*.test.js; do node "$file"; done`.
 
 - `scripts/load.js` loads source files into Node without a browser. Mock a new global that a script needs there or in the test.
-- `browser.test.js` needs Chrome or Chromium (`CHROME_PATH` for another place). It serves the project on a local port and opens these pages: `layouts` (how shops build prices, and that everything can be put back), `layouts?late=...` (the same prices arriving after the page has loaded, in five ways, with the same result), `changes` (a page that changes while it is open, checked frame by frame), `short` (long amounts in small places), `selection` (the tooltip and the settings), `report` (the debug mode) and `popup`. `node scripts/browser.test.js changes` runs one of them.
+- `browser.test.js` needs Chrome or Chromium (`CHROME_PATH` for another place). It serves the project on a local port and opens these pages: `layouts` (how shops build prices, and that everything can be put back), `layouts?late=...` (the same prices arriving after the page has loaded, in five ways, with the same result), `changes` (a page that changes while it is open, checked frame by frame), `short` (long amounts in small places), `selection` (the tag and the settings), `report` (the debug mode) and `popup`. `node scripts/browser.test.js changes` runs one of them.
 - `scripts/currency-detection-testbed.html` is a page for trying the extension by hand.
 - A real Shopify checkout to try things on: `https://theme-refresh-demo.myshopify.com/cart/42961977245948:1`, a demo store of Shopify itself. Its total has one element for each digit.
 

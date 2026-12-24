@@ -12,7 +12,9 @@ const { ROOT } = require('./load.js');
 const LATE = ['elements', 'texts', 'other-texts', 'new-texts', 'style'].map(way => `layouts?late=${way}`);
 const PAGES = process.argv.length > 2 ? process.argv.slice(2) : ['layouts', ...LATE, 'changes', 'short', 'selection', 'report', 'popup'];
 const TIMEOUT_MS = 30000;
-const CONTENT_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const CONTENT_TYPES = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+};
 
 const chromePath = [
   process.env.CHROME_PATH,
@@ -47,8 +49,10 @@ function serve(onResult) {
       response.end();
       return;
     }
-    response.setHeader('content-type', `${type}; charset=utf-8`);
-    response.end(fs.readFileSync(file, 'utf8').replace('<!-- content scripts -->', () => contentScripts));
+    const content = fs.readFileSync(file);
+    const isPage = type === 'text/html';
+    response.setHeader('content-type', type === 'font/woff2' ? type : `${type}; charset=utf-8`);
+    response.end(isPage ? content.toString().replace('<!-- content scripts -->', () => contentScripts) : content);
   });
 }
 

@@ -9,203 +9,175 @@
 </head>
 
 <body>
-    <div class="container">
-        <!-- Header & Global Toggle -->
-        <header>
-            <div class="header-top">
-                <div class="header-branding">
-                    <h1>Open Source<br>Currency Converter</h1>
-                    <img src="../../icons/icon48.png" alt="Logo" class="header-logo">
-                </div>
-                <div class="header-controls">
-                    <button id="settingsToggle" class="settings-toggle" type="button"
-                        aria-label="Open settings" aria-pressed="false">
-                        <svg class="settings-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                            <path d="m12 2.5 2 2.5 3-.25.75 2.9 2.5 1.5-1.25 2.75 1.25 2.75-2.5 1.5L17 19.25 14 19l-2 2.5-2-2.5-3 .25-.75-2.9-2.5-1.5 1.25-2.75L3.75 9.35l2.5-1.5L7 4.75 10 5l2-2.5Z" />
-                            <circle cx="12" cy="12" r="3" />
-                        </svg>
-                    </button>
-                    <label class="switch">
-                        <input type="checkbox" id="extensionEnabled">
-                        <span class="slider round"></span>
-                    </label>
-                </div>
-            </div>
-
-            <div class="site-toggle-wrapper" id="siteToggleContainer" style="display: none;">
-                <div>
-                    <span class="site-label">On this site</span>
-                    <div class="site-info">
-                        <div class="site-status-dot" id="siteStatusDot"></div>
-                        <span id="siteHostname">example.com</span>
-                    </div>
-                </div>
-                <button id="siteToggleBtn" class="site-toggle-btn" type="button">Enabled</button>
-            </div>
+    <main id="mainView" class="view">
+        <header class="bar">
+            <img class="logo" src="../../icons/icon.svg" alt="" width="34" height="34">
+            <h1><span>Open Source</span> Currency Converter</h1>
+            <button id="openSettings" class="icon-button" type="button" aria-label="Settings" title="Settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="4.2" />
+                    <path stroke="currentColor" stroke-width="3.8" d="M12 1.8v4M12 18.2v4M1.8 12h4M18.2 12h4M4.8 4.8l2.8 2.8M16.4 16.4l2.8 2.8M4.8 19.2l2.8-2.8M16.4 7.6l2.8-2.8" />
+                </svg>
+            </button>
+            <label class="power">
+                <span id="powerText">On</span>
+                <input type="checkbox" role="switch" class="switch" id="extensionEnabled" aria-label="Convert prices">
+            </label>
         </header>
 
-        <main id="mainContent">
-            <div class="panel-viewport">
-                <section id="primaryPanel" class="popup-panel">
-                <div class="section mode-section">
-                    <div class="mode-switch">
-                        <div class="mode-option">
-                            <input type="radio" id="modeAuto" name="conversionMode" value="auto">
-                            <label for="modeAuto" class="mode-label">
-                                <span class="mode-title">Hybrid</span>
-                                <span class="mode-desc">Scan + selection tooltips</span>
-                            </label>
-                        </div>
-                        <div class="mode-option">
-                            <input type="radio" id="modeInteractive" name="conversionMode" value="interactive">
-                            <label for="modeInteractive" class="mode-label">
-                                <span class="mode-title">Interactive</span>
-                                <span class="mode-desc">Selection tooltips only</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
+        <div id="controls">
+            <button id="openCurrencies" class="tag" type="button">
+                <span class="tag-top">Convert to
+                    <span class="tag-change">Change
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" d="m4 1.5 4.5 4.5L4 10.5" /></svg>
+                    </span>
+                </span>
+                <span class="tag-price"><span id="targetCode"></span><span id="targetSign" aria-hidden="true"></span></span>
+                <span id="targetName"></span>
+                <span id="targetRates"></span>
+            </button>
 
-                <div class="section settings-section">
-                    <div class="form-group">
-                        <label for="targetCurrency">Convert to</label>
-                        <input
-                            type="search"
-                            id="currencySearch"
-                            placeholder="Search code or currency name"
-                            aria-label="Search target currencies"
-                            autocomplete="off"
-                        >
-                        <select id="targetCurrency"></select>
-                    </div>
-                </div>
-                </section>
+            <fieldset class="modes">
+                <legend class="unseen">What to convert</legend>
+                <label class="mode">
+                    <input type="radio" id="modeAuto" name="conversionMode" value="auto">
+                    <span class="title">The whole page</span>
+                    <span class="hint">Prices change as the page loads. Hover over one to see the original.</span>
+                </label>
+                <label class="mode">
+                    <input type="radio" id="modeInteractive" name="conversionMode" value="interactive">
+                    <span class="title">Only what I select</span>
+                    <span class="hint">Select a price to see it converted.</span>
+                </label>
+            </fieldset>
 
-                <section id="settingsPanel" class="popup-panel settings-panel" aria-hidden="true">
-                <h2 class="settings-view-title">Settings</h2>
-                <div class="settings-group">
-                    <h2>Currency recognition</h2>
-                    <div class="settings-fields-grid">
-                        <div class="form-group settings-field-wide">
-                            <label for="defaultDollarCurrency">Default '$'</label>
-                            <select id="defaultDollarCurrency">
-                                <option value="USD">USD - US Dollar</option>
-                                <option value="AUD">AUD - Australian Dollar</option>
-                                <option value="CAD">CAD - Canadian Dollar</option>
-                                <option value="NZD">NZD - New Zealand Dollar</option>
-                                <option value="SGD">SGD - Singapore Dollar</option>
-                                <option value="HKD">HKD - Hong Kong Dollar</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="defaultYenCurrency">Default '¥'</label>
-                            <select id="defaultYenCurrency">
-                                <option value="JPY">JPY - Japanese Yen</option>
-                                <option value="CNY">CNY - Chinese Yuan</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="defaultKrCurrency">Default 'kr'</label>
-                            <select id="defaultKrCurrency">
-                                <option value="SEK">SEK - Swedish Krona</option>
-                                <option value="NOK">NOK - Norwegian Krone</option>
-                                <option value="DKK">DKK - Danish Krone</option>
-                                <option value="ISK">ISK - Icelandic Krona</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="settings-group">
-                    <h2>Number formats</h2>
-                    <div class="settings-fields-grid">
-                        <div class="form-group">
-                            <label for="numberFormat">Read prices as</label>
-                            <select id="numberFormat">
-                                <option value="auto">Auto-detect</option>
-                                <option value="us">1,234.56</option>
-                                <option value="eu">1.234,56</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="outputFormat">Display conversions as</label>
-                            <select id="outputFormat">
-                                <option value="smart">Smart (browser preference)</option>
-                                <option value="us">1,234.56</option>
-                                <option value="eu">1.234,56</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="preference-row">
-                        <div class="preference-copy">
-                            <label for="shortAmounts">Shorten long amounts</label>
-                            <p>283,636 Ft becomes 284k Ft where it is too long. For forint, yen, won, rupiah, and króna.</p>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="shortAmounts">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="settings-group">
-                    <h2>Motion</h2>
-                    <div class="preference-row">
-                        <div class="preference-copy">
-                            <label for="disableAnimations">Disable animations</label>
-                            <p>Show the popup and the tooltip without motion.</p>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="disableAnimations">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="settings-group">
-                    <h2>Problems</h2>
-                    <div class="preference-row">
-                        <div class="preference-copy">
-                            <label for="debugMode">Debug mode</label>
-                            <p>Record what happens to the prices of each page, to report a problem.</p>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="debugMode">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-                </div>
-
-                <section class="disabled-sites-section">
-                    <h2>Disabled sites</h2>
-                    <p id="disabledSitesEmpty" class="empty-state">No sites are disabled.</p>
-                    <ul id="disabledSitesList" class="disabled-sites-list"></ul>
-                </section>
-                </section>
-            </div>
-        </main>
+            <label id="siteRow" class="row" hidden>
+                <span class="row-text">
+                    <span class="title">On this site</span>
+                    <span class="hint" id="siteHostname"></span>
+                </span>
+                <input type="checkbox" role="switch" class="switch" id="siteEnabled">
+            </label>
+        </div>
 
         <!-- Debug mode -->
-        <section id="reportSection" class="report-section" hidden>
-            <label for="reportNote">Report a problem on this page</label>
+        <section id="reportSection" hidden>
+            <label class="title" for="reportNote">Report a problem on this page</label>
             <div class="report-row">
-                <input type="text" id="reportNote" placeholder="What is wrong?" autocomplete="off">
-                <button id="reportBtn" class="report-btn" type="button">Save report</button>
+                <input type="text" id="reportNote" class="field" placeholder="What is wrong?" autocomplete="off">
+                <button id="reportBtn" class="button" type="button">Save report</button>
             </div>
-            <p id="reportHint" class="empty-state">To point at a price, select it on the page first.</p>
+            <p id="reportHint" class="hint" role="status">To point at a price, select it on the page first.</p>
         </section>
 
-        <!-- Footer -->
         <footer>
-            <div class="rate-status">
-                <span id="lastSynced">Synced: ...</span>
-                <button id="syncBtn" class="link-btn">Sync Now</button>
-            </div>
-            <div id="msgLog"></div>
+            <p>
+                <span>European Central Bank rates</span>
+                <span id="ratesStatus" class="hint" role="status"></span>
+            </p>
+            <button id="syncBtn" class="button" type="button">Update</button>
         </footer>
-    </div>
+    </main>
+
+    <section id="currencyView" class="view" aria-labelledby="currencyTitle" hidden>
+        <header class="bar">
+            <button class="icon-button back" type="button" aria-label="Back" title="Back">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" d="M11 4.5 3.5 12l7.5 7.5M4 12h17" /></svg>
+            </button>
+            <h2 id="currencyTitle">Convert to</h2>
+        </header>
+        <input type="search" id="currencySearch" class="field" placeholder="Search by name, code or sign" autocomplete="off"
+            spellcheck="false" role="combobox" aria-label="Search currencies" aria-autocomplete="list" aria-expanded="true"
+            aria-controls="currencyList">
+        <ul id="currencyList" class="scroll" role="listbox" aria-label="Currencies"></ul>
+        <p id="noCurrency" class="hint" hidden>No currency matches. Only those that the European Central Bank has a rate for are here.</p>
+    </section>
+
+    <section id="settingsView" class="view" aria-labelledby="settingsTitle" hidden>
+        <header class="bar">
+            <button class="icon-button back" type="button" aria-label="Back" title="Back">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" d="M11 4.5 3.5 12l7.5 7.5M4 12h17" /></svg>
+            </button>
+            <h2 id="settingsTitle">Settings</h2>
+        </header>
+        <div class="scroll">
+            <section class="group">
+                <h3>When a sign is unclear</h3>
+                <p class="hint">Used when the page does not show which currency it means.</p>
+                <label class="row">
+                    <span class="sign">$</span>
+                    <select id="defaultDollarCurrency" class="field" aria-label="Currency for $">
+                        <option value="USD">US dollar</option>
+                        <option value="AUD">Australian dollar</option>
+                        <option value="CAD">Canadian dollar</option>
+                        <option value="NZD">New Zealand dollar</option>
+                        <option value="SGD">Singapore dollar</option>
+                        <option value="HKD">Hong Kong dollar</option>
+                    </select>
+                </label>
+                <label class="row">
+                    <span class="sign">¥</span>
+                    <select id="defaultYenCurrency" class="field" aria-label="Currency for ¥">
+                        <option value="JPY">Japanese yen</option>
+                        <option value="CNY">Chinese yuan</option>
+                    </select>
+                </label>
+                <label class="row">
+                    <span class="sign">kr</span>
+                    <select id="defaultKrCurrency" class="field" aria-label="Currency for kr">
+                        <option value="SEK">Swedish krona</option>
+                        <option value="NOK">Norwegian krone</option>
+                        <option value="DKK">Danish krone</option>
+                        <option value="ISK">Icelandic krona</option>
+                    </select>
+                </label>
+            </section>
+
+            <section class="group">
+                <h3>Numbers</h3>
+                <label class="row">
+                    <span class="title">Read prices as</span>
+                    <select id="numberFormat" class="field">
+                        <option value="auto">Detect the format</option>
+                        <option value="us">1,234.56</option>
+                        <option value="eu">1.234,56</option>
+                    </select>
+                </label>
+                <label class="row">
+                    <span class="title">Show amounts as</span>
+                    <select id="outputFormat" class="field">
+                        <option value="smart">Like my browser</option>
+                        <option value="us">1,234.56</option>
+                        <option value="eu">1.234,56</option>
+                    </select>
+                </label>
+                <label class="row">
+                    <span class="row-text">
+                        <span class="title">Shorten long amounts</span>
+                        <span class="hint">284k Ft instead of 283,636 Ft where space is short. For forint, yen, won, rupiah and króna.</span>
+                    </span>
+                    <input type="checkbox" role="switch" class="switch" id="shortAmounts">
+                </label>
+            </section>
+
+            <section class="group">
+                <h3>Sites that are off</h3>
+                <p id="disabledSitesEmpty" class="hint">None. Open a site and switch it off in the main view.</p>
+                <ul id="disabledSitesList"></ul>
+            </section>
+
+            <section class="group">
+                <h3>Problems</h3>
+                <label class="row">
+                    <span class="row-text">
+                        <span class="title">Debug mode</span>
+                        <span class="hint">Records what happens to the prices of each page, so that you can save a report in the main view.</span>
+                    </span>
+                    <input type="checkbox" role="switch" class="switch" id="debugMode">
+                </label>
+            </section>
+        </div>
+    </section>
 
     <script src="../shared/constants.js"></script>
     <script src="popup.js"></script>

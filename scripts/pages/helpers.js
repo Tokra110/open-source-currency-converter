@@ -13,7 +13,7 @@ const RATES = {
 const stored = {
   sync: {
     settings: {
-      conversionMode: 'interactive', targetCurrency: 'HUF', outputFormat: 'us', shortAmounts: false, theme: 'light', disableAnimations: true,
+      conversionMode: 'interactive', targetCurrency: 'HUF', outputFormat: 'us', shortAmounts: false,
     },
   },
   local: { rates: RATES, ratesTimestamp: new Date().toISOString() },

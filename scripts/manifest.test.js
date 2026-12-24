@@ -26,11 +26,11 @@ for (const file of fs.readdirSync('src/content')) {
   assert.ok(manifestFiles.includes(`src/content/${file}`), `${file} must be in the manifest`);
 }
 
-for (const [iconPath, expectedSize] of Object.entries({
-  'icons/icon16.png': 16,
-  'icons/icon48.png': 48,
-  'icons/icon128.png': 128,
-})) {
+assert.ok(fs.existsSync('src/popup/archivo-license.txt'), 'the typeface may only travel with its license');
+assert.deepStrictEqual(Object.keys(manifest.icons), ['16', '32', '48', '128']);
+assert.deepStrictEqual(Object.keys(manifest.action.default_icon), ['16', '24', '32']);
+for (const [size, iconPath] of Object.entries({ ...manifest.icons, ...manifest.action.default_icon })) {
+  const expectedSize = Number(size);
   const icon = fs.readFileSync(iconPath);
   assert.strictEqual(
     icon.subarray(1, 4).toString('ascii'),

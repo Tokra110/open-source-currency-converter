@@ -1,397 +1,145 @@
 /**
- * Tooltip display and interaction for currency conversions.
- * Exposes CurrencyTooltip global (IIFE pattern for content script compatibility).
+ * The price tag that shows what a selected price is worth.
+ * Exposes the CurrencyTooltip global (IIFE pattern for content script compatibility).
  */
 
 /* eslint-disable no-var, no-unused-vars */
 var CurrencyTooltip = (() => {
-  // Centralized tooltip state - replaces DOM-stashed properties
-  let state = {
-    element: null,
-    data: null,
-    theme: null,
-    onCurrencyChange: null,
-    formattedAmount: null,
-    closeHandler: null,
-    keyHandler: null,
-  };
+  const GAP = 12; // between the tag and the selected text, with room for the tip
+  const WINDOW_MARGIN = 8;
+  const TIP_MARGIN = 32; // the tip stays away from the cut corner
 
-  /**
-   * Escape HTML special characters for safe interpolation.
-   */
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+  let tag = null;
+  let shown = null; // the conversion that the tag shows
+  let range = null;
+  let onCurrencyChange = null;
+
+  /** "1,234.50 USD", or "(1,234.50 USD)" for a refund that the page writes that way. */
+  function describe(amount, currencyCode, { outputFormat, negativeStyle, compact }) {
+    const inParentheses = negativeStyle === 'parentheses';
+    const number = formatCompactCurrencyAmount(inParentheses ? Math.abs(amount) : amount, currencyCode, compact, outputFormat);
+    return inParentheses ? `(${number} ${currencyCode})` : `${number} ${currencyCode}`;
   }
 
-  /**
-   * Format a numeric amount for display.
-   */
-  function formatCurrency(amount, currencyCode, outputFormat = 'smart', compact = null) {
-    return formatCompactCurrencyAmount(amount, currencyCode, compact, outputFormat);
-  }
-
-  function formatCurrencyLabel(amount, currencyCode, outputFormat, negativeStyle, compact) {
-    const value = negativeStyle === 'parentheses' ? Math.abs(amount) : amount;
-    const label = `${formatCurrency(value, currencyCode, outputFormat, compact)} ${currencyCode}`;
-    return negativeStyle === 'parentheses' ? `(${label})` : label;
-  }
+  const describeConverted = data => describe(data.convertedAmount, data.targetCurrency, data);
 
   async function copyValue(data) {
-    if (!data || !navigator.clipboard?.writeText) return false;
-
-    const formatted = formatCurrencyLabel(
-      data.convertedAmount,
-      data.targetCurrency,
-      data.outputFormat,
-      data.negativeStyle,
-      data.compact,
-    );
     try {
-      await navigator.clipboard.writeText(formatted);
+      await navigator.clipboard.writeText(describeConverted(data));
       return true;
     } catch {
-      return false;
+      return false; // pages without https have no clipboard
     }
   }
 
-  /**
-   * Build header HTML with currency pills for multi-currency selections.
-   */
-  function buildHeaderHtml(data) {
-    const pills = data.possibleCurrencies.map(currency => {
-      const isActive = currency === data.originalCurrency;
-      const safe = escapeHtml(currency);
-      return `<span class="cc-currency-pill ${isActive ? 'active' : ''}" data-currency="${safe}" role="button" tabindex="0" aria-pressed="${isActive}">${safe}</span>`;
-    }).join('');
-
-    return `
-      <div class="cc-header-wrapper">
-        <div class="cc-header-row">
-          <span class="cc-label">From</span>
-          <div class="cc-currency-list">${pills}</div>
-        </div>
-      </div>
-    `;
+  function create(name, className, ...children) {
+    const element = document.createElement(name);
+    element.className = className;
+    element.append(...children);
+    if (name === 'button') element.type = 'button';
+    return element;
   }
 
-  /**
-   * Resolve theme setting to 'light' or 'dark'.
-   * 'system' defers to the OS preference via matchMedia.
-   */
-  function resolveTheme(theme) {
-    if (theme === 'light') return 'light';
-    if (theme === 'dark') return 'dark';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-
-  function shouldAnimate(data = state.data) {
-    return !data?.disableAnimations;
-  }
-
-  /**
-   * Remove active event handlers from the document.
-   */
-  function cleanupHandlers() {
-    if (state.closeHandler) {
-      document.removeEventListener('mousedown', state.closeHandler);
-      state.closeHandler = null;
-    }
-    if (state.keyHandler) {
-      document.removeEventListener('keydown', state.keyHandler);
-      state.keyHandler = null;
-    }
-  }
-
-  /**
-   * Append tooltip to the DOM and position it near the selection.
-   * Flips below if clipped at top of viewport.
-   */
-  function mountAndPositionTooltip(tooltip, rect) {
-    const scrollX = window.scrollX;
-    const scrollY = window.scrollY;
-
-    let left = rect.left + scrollX + rect.width / 2;
-    let top = rect.top + scrollY - 10;
-
-    // Check if tooltip would be clipped above viewport
-    document.body.appendChild(tooltip);
-    const tooltipRect = tooltip.getBoundingClientRect();
-
-    if (rect.top - tooltipRect.height < 0) {
-      // Flip below the selection
-      top = rect.bottom + scrollY + 10;
-      tooltip.classList.add('cc-below');
-    }
-
-    // Clamp horizontal position to viewport
-    const halfWidth = tooltipRect.width / 2;
-    const minLeft = scrollX + halfWidth + 8;
-    const maxLeft = scrollX + document.documentElement.clientWidth - halfWidth - 8;
-    left = Math.max(minLeft, Math.min(maxLeft, left));
-
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
-  }
-
-  /**
-   * Attach delegated pill listeners to the tooltip element.
-   * Uses event delegation so listeners survive DOM replacements in update().
-   */
-  function attachDelegatedPillListeners(tooltip) {
-    tooltip.addEventListener('click', async (e) => {
-      const copyButton = e.target.closest('.cc-copy-button');
-      if (copyButton) {
-        e.stopPropagation();
-        const copied = await copyValue(state.data);
-        copyButton.textContent = copied ? 'Copied' : 'Copy failed';
-        copyButton.setAttribute('aria-label', copied ? 'Converted value copied' : 'Could not copy converted value');
-        setTimeout(() => {
-          if (!copyButton.isConnected) return;
-          copyButton.textContent = 'Copy';
-          copyButton.setAttribute('aria-label', 'Copy converted value');
-        }, TIMING.COPY_DISPLAY_MS);
-        return;
-      }
-
-      const pill = e.target.closest('.cc-currency-pill');
-      if (!pill) return;
-      if (pill.classList.contains('active')) return;
-      e.stopPropagation();
-
-      state.onCurrencyChange?.(pill.dataset.currency);
+  function createCopyButton() {
+    const button = create('button', 'cc-copy-button', 'Copy');
+    button.addEventListener('click', async () => {
+      button.textContent = await copyValue(shown) ? 'Copied' : 'Failed';
+      setTimeout(() => { button.textContent = 'Copy'; }, TIMING.COPY_DISPLAY_MS);
     });
+    return button;
+  }
 
-    tooltip.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.cc-currency-pill, .cc-copy-button')) e.stopPropagation();
-    });
+  /** "$" can be one of several dollars. The reader can pick another one. */
+  function createChoices(currencies) {
+    return create('div', 'cc-currency-list', create('span', 'cc-label', 'Read as'), ...currencies.map((currency) => {
+      const pill = create('button', 'cc-currency-pill', currency);
+      pill.addEventListener('click', () => onCurrencyChange(currency));
+      return pill;
+    }));
+  }
 
-    // Keyboard activation for pills (Enter/Space)
-    tooltip.addEventListener('keydown', (e) => {
-      const pill = e.target.closest('.cc-currency-pill');
-      if (!pill) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        pill.click();
-      }
+  function createTag(currencies) {
+    const element = create('div', '', create(
+      'div',
+      'cc-tag',
+      create('div', 'cc-original-value'),
+      create('div', 'cc-result', create('span', 'cc-value'), createCopyButton()),
+      ...(currencies.length > 1 ? [createChoices(currencies)] : []),
+    ));
+    element.id = 'currency-converter-tooltip';
+    element.setAttribute('role', 'tooltip');
+    // A click on the tag keeps the selection and is none of the page's business.
+    element.addEventListener('mousedown', event => event.preventDefault());
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+      element.addEventListener(type, event => event.stopPropagation());
+    }
+    return element;
+  }
+
+  function fill() {
+    const converted = describeConverted(shown);
+    tag.setAttribute('aria-label', `Converted: ${converted}`);
+    tag.querySelector('.cc-original-value').textContent = describe(shown.originalAmount, shown.originalCurrency, shown);
+    tag.querySelector('.cc-value').textContent = converted;
+    tag.querySelectorAll('.cc-currency-pill').forEach((pill) => {
+      const isActive = pill.textContent === shown.originalCurrency;
+      pill.classList.toggle('active', isActive);
+      pill.setAttribute('aria-pressed', String(isActive));
     });
   }
 
+  /** Above the selected text, or below it where there is no room. On whole pixels, so that the text is sharp. */
+  function place() {
+    const text = range.getBoundingClientRect();
+    tag.style.left = '0';
+    tag.style.top = '0';
+    const box = tag.getBoundingClientRect();
+    const middle = text.left + text.width / 2;
+    const farthest = document.documentElement.clientWidth - box.width - WINDOW_MARGIN;
+    const left = Math.max(WINDOW_MARGIN, Math.min(farthest, middle - box.width / 2));
+    const isBelow = text.top - box.height - GAP < 0;
+    const top = isBelow ? text.bottom + GAP : text.top - box.height - GAP;
+    tag.classList.toggle('cc-below', isBelow);
+    tag.style.left = `${Math.round(left - box.left)}px`;
+    tag.style.top = `${Math.round(top - box.top)}px`;
+    tag.style.setProperty('--cc-tip', `${Math.max(TIP_MARGIN, Math.min(box.width - TIP_MARGIN, middle - left))}px`);
+  }
+
+  function onKeyDown(event) {
+    if (event.key === 'Escape') remove();
+  }
+
   /**
-   * Create and display the tooltip for a new conversion.
+   * Show a conversion next to the selected text, or change the one that is shown.
    * @param {object} data
-   * @param {string} theme
-   * @param {(currency: string) => void} onCurrencyChange - called when the user picks another currency for the mark
+   * @param {(currency: string) => void} onChange - called when the reader picks another currency for the sign
    */
-  function show(data, theme, onCurrencyChange) {
-    state.theme = theme;
-    state.onCurrencyChange = onCurrencyChange;
-    if (state.element) {
-      update(data);
-      return;
+  function show(data, onChange) {
+    if (!tag) {
+      const selection = window.getSelection();
+      if (!selection.rangeCount) return;
+      range = selection.getRangeAt(0);
+      tag = createTag(data.possibleCurrencies || []);
+      document.body.append(tag);
+      document.addEventListener('mousedown', remove);
+      document.addEventListener('keydown', onKeyDown);
     }
-
-    const selection = window.getSelection();
-    if (!selection.rangeCount) return;
-
-    const range = selection.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
-
-    // Update state
-    state.data = data;
-    state.formattedAmount = formatCurrencyLabel(
-      data.convertedAmount,
-      data.targetCurrency,
-      data.outputFormat,
-      data.negativeStyle,
-      data.compact,
-    );
-    const originalText = formatCurrencyLabel(
-      data.originalAmount,
-      data.originalCurrency,
-      data.outputFormat,
-      data.negativeStyle,
-      data.compact,
-    );
-    const displayText = escapeHtml(state.formattedAmount);
-
-    let headerHtml = `<span class="cc-label">Converted:</span>`;
-    if (data.possibleCurrencies && data.possibleCurrencies.length > 1) {
-      headerHtml = buildHeaderHtml(data);
-    }
-
-    const tooltip = document.createElement('div');
-    tooltip.id = 'currency-converter-tooltip';
-
-    if (data.possibleCurrencies && data.possibleCurrencies.length > 1) {
-      tooltip.classList.add('cc-has-multiple');
-    }
-
-    tooltip.classList.add(`cc-theme-${resolveTheme(theme)}`);
-    tooltip.classList.toggle('cc-no-animations', !shouldAnimate(data));
-    tooltip.setAttribute('role', 'tooltip');
-    tooltip.setAttribute('aria-label', `Converted: ${state.formattedAmount}`);
-
-    tooltip.innerHTML = `
-      <div class="cc-tooltip-content">
-        ${headerHtml}
-        <div class="cc-original-value">${originalText}</div>
-        <div class="cc-value-container">
-          <span class="cc-value">${displayText}</span>
-        </div>
-        <button type="button" class="cc-copy-button" aria-label="Copy converted value">Copy</button>
-      </div>
-    `;
-
-    state.element = tooltip;
-
-    // Attach listeners (delegated - survives DOM replacements in update)
-    attachDelegatedPillListeners(tooltip);
-
-    // Mount to DOM and position
-    mountAndPositionTooltip(tooltip, rect);
-
-    // Close handler: timestamp check avoids the originating mousedown from closing immediately
-    cleanupHandlers();
-    const createdAt = Date.now();
-    const closeHandler = (e) => {
-      if (Date.now() - createdAt < TIMING.TOOLTIP_CLOSE_DELAY_MS) return;
-      if (tooltip.parentNode && !tooltip.contains(e.target)) {
-        remove();
-      }
-    };
-    state.closeHandler = closeHandler;
-    document.addEventListener('mousedown', closeHandler);
-
-    // Escape key dismisses tooltip
-    const keyHandler = (e) => {
-      if (e.key === 'Escape') remove();
-    };
-    state.keyHandler = keyHandler;
-    document.addEventListener('keydown', keyHandler);
+    shown = data;
+    onCurrencyChange = onChange;
+    fill();
+    place();
   }
 
-  /**
-   * Update an existing tooltip with new conversion data.
-   */
-  function update(data) {
-    if (!state.element) return;
-
-    // Update state
-    state.data = data;
-    state.formattedAmount = formatCurrencyLabel(
-      data.convertedAmount,
-      data.targetCurrency,
-      data.outputFormat,
-      data.negativeStyle,
-      data.compact,
-    );
-    state.element.setAttribute('aria-label', `Converted: ${state.formattedAmount}`);
-    state.element.classList.toggle('cc-no-animations', !shouldAnimate(data));
-
-    // Update pills
-    if (data.possibleCurrencies && data.possibleCurrencies.length > 1) {
-      if (!state.element.classList.contains('cc-has-multiple')) {
-        state.element.classList.add('cc-has-multiple');
-      }
-
-      // Re-render header (delegated listeners survive DOM replacement)
-      const headerContainer = state.element.querySelector('.cc-header-wrapper');
-      if (headerContainer) {
-        headerContainer.outerHTML = buildHeaderHtml(data);
-      }
-    } else {
-      state.element.classList.remove('cc-has-multiple');
-    }
-
-    // Update original value
-    const originalFormatted = formatCurrencyLabel(
-      data.originalAmount,
-      data.originalCurrency,
-      data.outputFormat,
-      data.negativeStyle,
-      data.compact,
-    );
-    const originalValueEl = state.element.querySelector('.cc-original-value');
-    if (originalValueEl) {
-      originalValueEl.textContent = originalFormatted;
-    }
-
-    // Animate value transition
-    const newText = state.formattedAmount;
-    const valueContainer = state.element.querySelector('.cc-value-container');
-    if (!valueContainer) return;
-
-    const existingValues = valueContainer.querySelectorAll('.cc-value');
-    const oldValueEl = valueContainer.querySelector('.cc-value:not(.cc-value-exit)');
-
-    if (oldValueEl && oldValueEl.textContent === newText) return;
-
-    if (!shouldAnimate(data)) {
-      const immediateValueEl = document.createElement('span');
-      immediateValueEl.className = 'cc-value cc-value-active';
-      immediateValueEl.textContent = newText;
-      valueContainer.replaceChildren(immediateValueEl);
-      return;
-    }
-
-    // Immediately remove any elements already in exit state to prevent accumulation
-    existingValues.forEach(el => {
-      if (el.classList.contains('cc-value-exit')) {
-        el.remove();
-      }
-    });
-
-    const newValueEl = document.createElement('span');
-    newValueEl.className = 'cc-value cc-value-entering';
-    newValueEl.textContent = newText;
-
-    valueContainer.appendChild(newValueEl);
-
-    // Force reflow then animate
-    void newValueEl.offsetWidth;
-
-    if (oldValueEl) {
-      oldValueEl.classList.add('cc-value-exit');
-      // Remove old element after animation
-      setTimeout(() => {
-        if (oldValueEl.parentNode) oldValueEl.remove();
-      }, TIMING.VALUE_TRANSITION_MS);
-    }
-
-    newValueEl.classList.remove('cc-value-entering');
-    newValueEl.classList.add('cc-value-active');
-  }
-
-  /** Follow a change of the theme setting while the tooltip is open. */
-  function setTheme(theme) {
-    if (!state.element) return;
-    state.element.classList.remove(`cc-theme-${resolveTheme(state.theme)}`);
-    state.element.classList.add(`cc-theme-${resolveTheme(theme)}`);
-    state.theme = theme;
-  }
-
-  /**
-   * Remove the tooltip and clean up all associated state.
-   */
   function remove() {
-    cleanupHandlers();
-    if (state.element && state.element.parentNode) {
-      state.element.remove();
-    }
-    state.element = null;
-    state.data = null;
-    state.onCurrencyChange = null;
-    state.formattedAmount = null;
+    if (!tag) return;
+    document.removeEventListener('mousedown', remove);
+    document.removeEventListener('keydown', onKeyDown);
+    tag.remove();
+    tag = null;
+    shown = null;
+    range = null;
+    onCurrencyChange = null;
   }
 
-  /**
-   * Whether a tooltip is currently visible.
-   */
-  function isVisible() {
-    return !!state.element;
-  }
-
-  return { show, update, setTheme, remove, isVisible, copyValue, shouldAnimate };
+  return { show, remove, copyValue };
 })();

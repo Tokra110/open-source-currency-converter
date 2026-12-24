@@ -18,6 +18,8 @@
 
   chrome.runtime.getManifest = () => ({ version: '9.8.7' });
   chrome.storage.sync.set = async values => store('sync', values);
+  let answer = { status: 'success' }; // of the service worker, when it is asked for new rates
+  chrome.runtime.sendMessage = async () => answer;
   chrome.tabs = {
     query: async () => [{ id: 7, url: 'https://shop.example/cart?item=1' }],
     connect: (tabId, { name }) => {
@@ -45,47 +47,166 @@
 
   const element = id => document.getElementById(id);
   const settingsNow = () => stored.sync.settings;
+  const press = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const view = () => [...document.querySelectorAll('.view')].filter(item => item.checkVisibility()).map(item => item.id).join();
+  const type = (text) => {
+    element('currencySearch').value = text;
+    element('currencySearch').dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const currencies = () => [...element('currencyList').children].map(row => row.dataset.code).join(' ');
+  const height = () => document.body.clientHeight;
+
+  /** Everything is inside of the window, and nothing covers what comes after it. */
+  function fits() {
+    const current = document.querySelector('.view:not([hidden])');
+    const parts = [...current.children].filter(part => part.checkVisibility()).map(part => part.getBoundingClientRect());
+    return parts.every((part, index) => part.left >= 0 && part.right <= document.body.clientWidth + 0.5 && part.bottom <= height() + 0.5
+      && (!index || parts[index - 1].bottom <= part.top + 0.5));
+  }
+
+  async function checkMain() {
+    check('the tag', textOf(element('openCurrencies')).replace(/\u00a0/g, ' '), 'Convert to Change HUFFt Hungarian forint 1 € = 360 Ft1 $ = 327.27 Ft');
+    check('the main view', [view(), height(), fits()], ['mainView', 490, true]);
+    check('on for this site', [textOf(element('siteHostname')), element('siteEnabled').checked, document.body.classList.contains('is-off')], ['shop.example', true, false]);
+    check('the time of the rates', /^Updated today at \d/.test(textOf(element('ratesStatus'))), true);
+    check('the mode', [element('modeAuto').checked, element('modeInteractive').checked], [false, true]);
+
+    element('modeAuto').click();
+    element('siteEnabled').click();
+    await wait(50);
+    check('two changes in a row are both saved', [settingsNow().conversionMode, settingsNow().disabledDomains, settingsNow().targetCurrency], ['auto', ['shop.example'], 'HUF']);
+    check('the tag is grey on a site that is off', document.body.classList.contains('is-off'), true);
+    element('siteEnabled').click();
+    await wait(50);
+    check('on again', [settingsNow().disabledDomains, document.body.classList.contains('is-off')], [[], false]);
+
+    element('extensionEnabled').click();
+    await wait(50);
+    check('all off', [settingsNow().extensionEnabled, textOf(element('powerText')), element('controls').inert, document.body.classList.contains('is-off')], [false, 'Off', true, true]);
+    element('extensionEnabled').click();
+    await wait(50);
+    check('all on', [settingsNow().extensionEnabled, textOf(element('powerText')), element('controls').inert], [true, 'On', false]);
+  }
+
+  async function checkCurrencies() {
+    element('openCurrencies').click();
+    const row = element('currency-HUF').getBoundingClientRect();
+    check('the list opens at the current currency', [view(), document.activeElement.id, row.top > 100 && row.bottom < height(), fits()], ['currencyView', 'currencySearch', true, true]);
+    check('which is marked', [...document.querySelectorAll('#currencyList [aria-selected="true"]')].map(textOf), ['FtHungarian forintHUF']);
+
+    type('dollar');
+    check('a search', [currencies(), element('currencySearch').getAttribute('aria-activedescendant')], ['AUD CAD HKD NZD SGD USD', 'currency-AUD']);
+    press('ArrowUp');
+    press('ArrowDown');
+    press('Enter');
+    await wait(50);
+    check('chosen with the keyboard', [settingsNow().targetCurrency, view(), document.activeElement.id, textOf(element('targetName'))], ['CAD', 'mainView', 'openCurrencies', 'Canadian dollar']);
+
+    element('openCurrencies').click();
+    type('bitcoin');
+    check('no match', [currencies(), element('noCurrency').checkVisibility(), element('currencySearch').getAttribute('aria-activedescendant')], ['', true, '']);
+    press('Enter');
+    check('Enter does nothing then', view(), 'currencyView');
+    check('Escape goes back and does not close the popup', [press('Escape'), view(), settingsNow().targetCurrency], [false, 'mainView', 'CAD']);
+
+    element('openCurrencies').click();
+    check('the search is empty again', [element('currencySearch').value, element('currencyList').children.length > 30], ['', true]);
+    element('currency-HUF').querySelector('.name').click();
+    await wait(50);
+    check('chosen with the mouse', [settingsNow().targetCurrency, view()], ['HUF', 'mainView']);
+
+    const names = ['MXN', 'NZD', 'IDR', 'ZAR'].map((code) => {
+      element('openCurrencies').click();
+      element(`currency-${code}`).click();
+      return fits() && element('openCurrencies').scrollWidth <= element('openCurrencies').clientWidth && element('targetName').getClientRects().length === 1;
+    });
+    check('long names and signs fit on the tag', names, [true, true, true, true]);
+    element('openCurrencies').click();
+    element('currency-HUF').click();
+    await wait(50);
+  }
+
+  async function checkSettings() {
+    changeSettings({ disabledDomains: ['private.example'] }); // in another window
+    element('openSettings').click();
+    check('the settings', [view(), fits(), element('settingsView').querySelector('.scroll').scrollWidth <= document.body.clientWidth], ['settingsView', true, true]);
+    check('short amounts are on from the start', element('shortAmounts').checked, true);
+    element('shortAmounts').click();
+    element('defaultDollarCurrency').value = 'CAD';
+    element('defaultDollarCurrency').dispatchEvent(new Event('change'));
+    element('outputFormat').value = 'eu';
+    element('outputFormat').dispatchEvent(new Event('change'));
+    await wait(50);
+    check('they are saved', [settingsNow().shortAmounts, settingsNow().defaultDollarCurrency, settingsNow().outputFormat, settingsNow().disabledDomains], [false, 'CAD', 'eu', ['private.example']]);
+    element('settingsView').querySelector('.back').click();
+    check('back in the main view', [view(), document.activeElement.id, textOf(element('targetRates')).includes('327,27')], ['mainView', 'openSettings', true]);
+
+    element('siteEnabled').click();
+    element('openSettings').click();
+    check('the site is in the list', [...element('disabledSitesList').children].map(textOf), ['shop.exampleTurn on']);
+    element('disabledSitesList').querySelector('button').click();
+    await wait(50);
+    check('and gone when it is turned on', [element('disabledSitesList').children.length, element('disabledSitesEmpty').checkVisibility(), element('siteEnabled').checked], [0, true, true]);
+    check('Escape', [press('Escape'), view()], [false, 'mainView']);
+  }
+
+  async function checkRates() {
+    stored.local.rates = { ...RATES, HUF: 400 };
+    element('syncBtn').click();
+    await wait(50);
+    check('new rates', [textOf(element('targetRates')).includes('400'), /^Updated today/.test(textOf(element('ratesStatus'))), element('syncBtn').disabled], [true, true, false]);
+    answer = { status: 'rate-limited', remainingSeconds: 42 };
+    element('syncBtn').click();
+    await wait(50);
+    check('too soon', textOf(element('ratesStatus')), 'Try again in 42 seconds');
+    answer = { status: 'error' };
+    element('syncBtn').click();
+    await wait(50);
+    check('no answer', [textOf(element('ratesStatus')), fits()], ['The bank did not answer. Try again later.', true]);
+    stored.local.rates = RATES;
+  }
+
+  async function checkReport() {
+    check('no report without the debug mode', element('reportSection').checkVisibility(), false);
+    element('debugMode').click();
+    await wait(50);
+    check('now there is one', [settingsNow().debugMode, element('reportSection').checkVisibility(), height(), fits()], [true, true, 598, true]);
+
+    element('reportBtn').click();
+    await waitFor(() => !element('reportBtn').disabled);
+    check('a page that does not answer', [textOf(element('reportHint')), files.length, fits()], ['Nothing recorded here. Reload the page first.', 0, true]);
+
+    changeSettings({ disabledDomains: ['private.example'] });
+    page.frames = [{ after: 20, frame: { address: 'https://ad.example' } }, { after: 600, frame: { address: 'https://shop.example', isTop: true } }];
+    element('reportNote').value = ' The price changes back ';
+    element('reportNote').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    element('reportBtn').click(); // one report is enough
+    await waitFor(() => !element('reportBtn').disabled);
+    check('one file', [files.length, /^currency-report-shop\.example-\d{4}-\d\d-\d\d-\d{6}\.json$/.test(files[0])], [1, true]);
+    check('the popup says so', [textOf(element('reportHint')), fits()], ['Saved to your downloads.', true]);
+    const text = await contents[0].text();
+    const { note, version, settings, rates, frames, isSiteDisabled } = JSON.parse(text);
+    check('what it holds', [note, version, settings.targetCurrency, settings.debugMode, rates.HUF, isSiteDisabled], ['The price changes back', '9.8.7', 'HUF', true, 360, false]);
+    check('the page first, then its frames', frames.map(({ address }) => address), ['https://shop.example', 'https://ad.example']);
+    check('not the list of disabled sites', /private/.test(text), false);
+
+    element('debugMode').click();
+    await wait(50);
+    check('switched off', [settingsNow().debugMode, element('reportSection').checkVisibility(), height()], [false, false, 490]);
+  }
 
   addEventListener('load', async () => {
     const popup = await (await fetch('/src/popup/popup.html')).text();
     document.open(); // the window stays, its listeners go
     addEventListener('load', () => report(async () => {
       await wait(100);
-      check('the site', textOf(element('siteHostname')), 'shop.example');
-      check('no report without the debug mode', [element('reportSection').checkVisibility(), document.body.clientHeight], [false, 390]);
-
-      check('short amounts are on from the start', element('shortAmounts').checked, true);
-      element('shortAmounts').click();
-      element('debugMode').click();
-      await wait(200);
-      check('both switches are saved', [settingsNow().shortAmounts, settingsNow().debugMode, settingsNow().targetCurrency], [false, true, 'HUF']);
-      check('now there is a report', [element('reportSection').checkVisibility(), document.body.clientHeight > 390], [true, true]);
-      const [main, section, footer] = ['main', '#reportSection', 'footer'].map(part => document.querySelector(part).getBoundingClientRect());
-      check('nothing covers it', main.bottom <= section.top && section.bottom <= footer.top && footer.bottom <= document.body.clientHeight, true);
-      const isInside = () => [...document.querySelectorAll('.container > *')].every(part => part.getBoundingClientRect().right <= document.body.clientWidth);
-      check('nothing sticks out', isInside(), true);
-
-      element('reportBtn').click();
-      await waitFor(() => !element('reportBtn').disabled);
-      check('a page that does not answer', [textOf(element('reportHint')), files.length, isInside()], ['Nothing recorded here. Reload the page first.', 0, true]);
-
-      changeSettings({ disabledDomains: ['private.example'] });
-      page.frames = [{ after: 20, frame: { address: 'https://ad.example' } }, { after: 600, frame: { address: 'https://shop.example', isTop: true } }];
-      element('reportNote').value = ' The price changes back ';
-      element('reportNote').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      element('reportBtn').click(); // one report is enough
-      await waitFor(() => !element('reportBtn').disabled);
-      check('one file', [files.length, /^currency-report-shop\.example-\d{4}-\d\d-\d\d-\d{6}\.json$/.test(files[0])], [1, true]);
-      check('the popup says so', [textOf(element('reportHint')), isInside()], ['Saved to your downloads.', true]);
-      const text = await contents[0].text();
-      const { note, version, settings, rates, frames, isSiteDisabled } = JSON.parse(text);
-      check('what it holds', [note, version, settings.targetCurrency, settings.debugMode, rates.HUF, isSiteDisabled], ['The price changes back', '9.8.7', 'HUF', true, 360, false]);
-      check('the page first, then its frames', frames.map(({ address }) => address), ['https://shop.example', 'https://ad.example']);
-      check('not the list of disabled sites', /private/.test(text), false);
-
-      element('debugMode').click();
-      await wait(200);
-      check('switched off', [settingsNow().debugMode, element('reportSection').checkVisibility(), document.body.clientHeight], [false, false, 390]);
+      await document.fonts.ready;
+      check('its own typeface', [...document.fonts].map(({ family, status }) => [family, status]), [['Archivo', 'loaded']]);
+      await checkMain();
+      await checkCurrencies();
+      await checkSettings();
+      await checkRates();
+      await checkReport();
     }));
     document.write(popup.replace('<head>', '<head><base href="/src/popup/">'));
     document.close();

@@ -1,212 +1,286 @@
+/** The currencies that match what was typed, the best matches first. Without a query it is all of them by name. */
+function findCurrencies(query) {
+    const text = query.trim().toLowerCase();
+    const rank = (code) => {
+        const name = CURRENCY_NAMES[code].toLowerCase();
+        const sign = (CURRENCY_CODE_TO_SYMBOL[code] || '').toLowerCase();
+        if ([code.toLowerCase(), name, sign].some(word => word.startsWith(text))) return 0;
+        if (name.includes(` ${text}`)) return 1;
+        return name.includes(text) || sign.includes(text) ? 2 : null;
+    };
+    return Object.keys(CURRENCY_NAMES)
+        .map(code => ({ code, rank: rank(code) }))
+        .filter(match => match.rank !== null)
+        .sort((a, b) => a.rank - b.rank || CURRENCY_NAMES[a.code].localeCompare(CURRENCY_NAMES[b.code]))
+        .map(match => match.code);
+}
+
+/** What one unit of two well-known currencies is worth, the way a shelf label shows the price of a kilo. */
+function describeRates(target, rates, outputFormat) {
+    const sources = ['EUR', 'USD', 'GBP'].filter(code => code !== target).slice(0, 2);
+    return sources.flatMap((source) => {
+        const value = convertAmount(1, source, target, rates);
+        if (!value) return [];
+        const number = formatNumber(value, resolveOutputLocale(outputFormat), {
+            maximumSignificantDigits: 5, maximumFractionDigits: 4, roundingPriority: 'lessPrecision',
+        });
+        return `1 ${CURRENCY_CODE_TO_SYMBOL[source]} = ${number} ${CURRENCY_CODE_TO_SYMBOL[target]}`.replace(/ /g, '\u00a0');
+    });
+}
+
+/** "today at 14:32" or "23 Dec at 14:32", with the clock of the browser's language. */
+function describeTime(date) {
+    const time = date.toLocaleTimeString([], { timeStyle: 'short' });
+    const isToday = date.toDateString() === new Date().toDateString();
+    const day = isToday ? 'today' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return `${day} at ${time}`;
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
-    // DOM Elements
-    const extensionEnabled = document.getElementById('extensionEnabled');
-    const settingsToggle = document.getElementById('settingsToggle');
-    const mainContent = document.getElementById('mainContent');
-    const primaryPanel = document.getElementById('primaryPanel');
-    const settingsPanel = document.getElementById('settingsPanel');
-    const modeAuto = document.getElementById('modeAuto');
-    const modeInteractive = document.getElementById('modeInteractive');
-    const targetCurrency = document.getElementById('targetCurrency');
-    const currencySearch = document.getElementById('currencySearch');
-    const defaultDollarCurrency = document.getElementById('defaultDollarCurrency');
-    const defaultYenCurrency = document.getElementById('defaultYenCurrency');
-    const defaultKrCurrency = document.getElementById('defaultKrCurrency');
-    const numberFormat = document.getElementById('numberFormat');
-    const outputFormat = document.getElementById('outputFormat');
-    const shortAmounts = document.getElementById('shortAmounts');
-    const disableAnimations = document.getElementById('disableAnimations');
-    const lastSynced = document.getElementById('lastSynced');
-    const syncBtn = document.getElementById('syncBtn');
-    const msgLog = document.getElementById('msgLog');
-    const disabledSitesList = document.getElementById('disabledSitesList');
-    const disabledSitesEmpty = document.getElementById('disabledSitesEmpty');
-    const debugMode = document.getElementById('debugMode');
-    const reportSection = document.getElementById('reportSection');
-    const reportNote = document.getElementById('reportNote');
-    const reportBtn = document.getElementById('reportBtn');
-    const reportHint = document.getElementById('reportHint');
+    const element = id => document.getElementById(id);
+    const SWITCHES = ['extensionEnabled', 'shortAmounts', 'debugMode'];
+    const SELECTS = ['defaultDollarCurrency', 'defaultYenCurrency', 'defaultKrCurrency', 'numberFormat', 'outputFormat'];
+    const MESSAGE_MS = 4000;
 
-    // Site Toggle Elements
-    const siteToggleContainer = document.getElementById('siteToggleContainer');
-    const siteHostnameEl = document.getElementById('siteHostname');
-    const siteStatusDot = document.getElementById('siteStatusDot');
-    const siteToggleBtn = document.getElementById('siteToggleBtn');
+    const search = element('currencySearch');
+    const list = element('currencyList');
+    const ratesStatus = element('ratesStatus');
+    const syncBtn = element('syncBtn');
+    const reportNote = element('reportNote');
+    const reportBtn = element('reportBtn');
+    const reportHint = element('reportHint');
+
+    const storedSettings = async () => ({
+        ...DEFAULT_SETTINGS,
+        ...(await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS],
+    });
+
+    let settings = await storedSettings();
+    let rates = null;
+    let ratesTimestamp = null;
     let currentHostname = null;
-    let currentSiteDisabled = false;
+    let saving = Promise.resolve();
+    let messageTimer = null;
 
-    // Load Settings
-    const data = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-    const settings = { ...DEFAULT_SETTINGS, ...data[STORAGE_KEYS.SETTINGS] };
-    let selectedTargetCurrency = settings.targetCurrency;
-    populateCurrencyDropdown(targetCurrency, '', selectedTargetCurrency);
+    await Promise.all([loadRates(), findSite()]);
+    render();
 
-    // Apply UI State
-    extensionEnabled.checked = settings.extensionEnabled;
-    updateGlobalState(settings.extensionEnabled);
-    setActivePanel(false);
-    renderDisabledSites(settings.disabledDomains);
+    // ---------------------------------------------------------------------------
+    // Settings
+    // ---------------------------------------------------------------------------
 
-    // Init Site Toggle
-    initSiteToggle(settings);
-
-    if (settings.conversionMode === 'interactive') {
-        modeInteractive.checked = true;
-    } else {
-        modeAuto.checked = true;
+    /** Show a change at once and write it on top of what is stored, one after the other. */
+    function change(values) {
+        settings = { ...settings, ...values };
+        render();
+        saving = saving
+            .then(async () => chrome.storage.sync.set({ [STORAGE_KEYS.SETTINGS]: { ...await storedSettings(), ...values } }))
+            .catch(err => console.error(err));
     }
 
-    targetCurrency.value = settings.targetCurrency;
-    defaultDollarCurrency.value = settings.defaultDollarCurrency;
-    defaultYenCurrency.value = settings.defaultYenCurrency;
-    defaultKrCurrency.value = settings.defaultKrCurrency;
-    numberFormat.value = settings.numberFormat;
-    outputFormat.value = settings.outputFormat;
-    shortAmounts.checked = settings.shortAmounts;
-    disableAnimations.checked = settings.disableAnimations;
-    applyAnimationsPreference(settings.disableAnimations);
-    debugMode.checked = settings.debugMode;
-    showReportSection(settings.debugMode);
-
-    // Load last sync time from local storage (where rates are cached)
-    const ratesData = await chrome.storage.local.get(STORAGE_KEYS.RATES_TIMESTAMP);
-    updateLastSyncedTime(ratesData[STORAGE_KEYS.RATES_TIMESTAMP]);
-
-    // Event Listeners
-
-    // 1. Global Toggle
-    extensionEnabled.addEventListener('change', () => {
-        const isEnabled = extensionEnabled.checked;
-        updateGlobalState(isEnabled);
-        saveSetting('extensionEnabled', isEnabled);
+    SWITCHES.forEach(id => element(id).addEventListener('change', () => change({ [id]: element(id).checked })));
+    SELECTS.forEach(id => element(id).addEventListener('change', () => change({ [id]: element(id).value })));
+    document.getElementsByName('conversionMode').forEach((input) => {
+        input.addEventListener('change', () => change({ conversionMode: input.value }));
     });
+    element('siteEnabled').addEventListener('change', () => turnSite(currentHostname, element('siteEnabled').checked));
 
-    settingsToggle.addEventListener('click', () => {
-        setActivePanel(!mainContent.classList.contains('settings-active'));
+    function turnSite(hostname, isOn) {
+        const others = settings.disabledDomains.filter(domain => domain !== hostname);
+        change({ disabledDomains: isOn ? others : [...others, hostname].sort() });
+    }
+
+    /** The site of the open tab. Pages of the browser itself have none. */
+    async function findSite() {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.url?.startsWith('http')) currentHostname = new URL(tab.url).hostname;
+    }
+
+    // ---------------------------------------------------------------------------
+    // What the popup shows
+    // ---------------------------------------------------------------------------
+
+    function render() {
+        const { targetCurrency, extensionEnabled, conversionMode, disabledDomains, debugMode } = settings;
+        const isSiteOn = !disabledDomains.includes(currentHostname);
+
+        SWITCHES.forEach((id) => { element(id).checked = settings[id]; });
+        SELECTS.forEach((id) => { element(id).value = settings[id]; });
+        element(conversionMode === 'interactive' ? 'modeInteractive' : 'modeAuto').checked = true;
+
+        element('powerText').textContent = extensionEnabled ? 'On' : 'Off';
+        element('controls').inert = !extensionEnabled;
+        document.body.classList.toggle('is-off', !extensionEnabled || !isSiteOn);
+        document.body.classList.toggle('debug-mode', debugMode);
+        element('reportSection').hidden = !debugMode;
+
+        element('targetCode').textContent = targetCurrency;
+        element('targetSign').textContent = CURRENCY_CODE_TO_SYMBOL[targetCurrency];
+        element('targetName').textContent = CURRENCY_NAMES[targetCurrency];
+        element('openCurrencies').setAttribute('aria-label', `Convert to ${CURRENCY_NAMES[targetCurrency]}. Change the currency.`);
+        element('targetRates').replaceChildren(...describeRates(targetCurrency, rates, settings.outputFormat).map((text) => {
+            const rate = document.createElement('span');
+            rate.textContent = text;
+            return rate;
+        }));
+
+        element('siteRow').hidden = !currentHostname;
+        element('siteEnabled').checked = isSiteOn;
+        element('siteHostname').textContent = currentHostname;
+        element('siteHostname').title = currentHostname || '';
+        renderDisabledSites(disabledDomains);
+        showRatesTime();
+    }
+
+    function renderDisabledSites(domains) {
+        element('disabledSitesEmpty').hidden = domains.length > 0;
+        element('disabledSitesList').replaceChildren(...domains.map((domain) => {
+            const name = document.createElement('span');
+            name.className = 'title';
+            name.textContent = domain;
+            name.title = domain;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'button';
+            button.textContent = 'Turn on';
+            button.setAttribute('aria-label', `Turn on for ${domain}`);
+            button.addEventListener('click', () => turnSite(domain, true));
+            const row = document.createElement('li');
+            row.className = 'row';
+            row.append(name, button);
+            return row;
+        }));
+    }
+
+    // ---------------------------------------------------------------------------
+    // The three views
+    // ---------------------------------------------------------------------------
+
+    function show(view, focused) {
+        document.querySelectorAll('.view').forEach((item) => { item.hidden = item.id !== view; });
+        focused.focus();
+    }
+
+    const showMain = opener => show('mainView', opener);
+
+    element('openSettings').addEventListener('click', () => show('settingsView', element('settingsView').querySelector('.back')));
+    element('openCurrencies').addEventListener('click', () => {
+        search.value = '';
+        renderCurrencies();
+        show('currencyView', search);
+        list.querySelector('.active').scrollIntoView({ block: 'center' });
     });
-
-    // 2. Mode Switch
-    const modeInputs = document.getElementsByName('conversionMode');
-    modeInputs.forEach(input => {
-        input.addEventListener('change', (e) => {
-            if (e.target.checked) {
-                saveSetting('conversionMode', e.target.value);
-            }
+    for (const [view, opener] of [['settingsView', 'openSettings'], ['currencyView', 'openCurrencies']]) {
+        element(view).querySelector('.back').addEventListener('click', () => showMain(element(opener)));
+        element(view).addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault(); // it would close the popup
+            showMain(element(opener));
         });
-    });
+    }
 
-    // 3. Dropdowns
-    targetCurrency.addEventListener('change', (e) => {
-        if (!e.target.value) return;
-        selectedTargetCurrency = e.target.value;
-        saveSetting('targetCurrency', selectedTargetCurrency);
-        currencySearch.value = '';
-        populateCurrencyDropdown(targetCurrency, '', selectedTargetCurrency);
-    });
-    currencySearch.addEventListener('input', (e) => {
-        const autoSelectedCode = populateCurrencyDropdown(
-            targetCurrency,
-            e.target.value,
-            selectedTargetCurrency,
-        );
-        if (autoSelectedCode && autoSelectedCode !== selectedTargetCurrency) {
-            selectedTargetCurrency = autoSelectedCode;
-            saveSetting('targetCurrency', selectedTargetCurrency);
-        }
-    });
-    defaultDollarCurrency.addEventListener('change', (e) => saveSetting('defaultDollarCurrency', e.target.value));
-    defaultYenCurrency.addEventListener('change', (e) => saveSetting('defaultYenCurrency', e.target.value));
-    defaultKrCurrency.addEventListener('change', (e) => saveSetting('defaultKrCurrency', e.target.value));
-    numberFormat.addEventListener('change', (e) => saveSetting('numberFormat', e.target.value));
-    outputFormat.addEventListener('change', (e) => saveSetting('outputFormat', e.target.value));
-    shortAmounts.addEventListener('change', () => saveSetting('shortAmounts', shortAmounts.checked));
-    disableAnimations.addEventListener('change', () => {
-        applyAnimationsPreference(disableAnimations.checked);
-        saveSetting('disableAnimations', disableAnimations.checked);
-    });
+    // ---------------------------------------------------------------------------
+    // Choosing a currency
+    // ---------------------------------------------------------------------------
 
-    // 4. Sync Button
+    function renderCurrencies() {
+        const codes = findCurrencies(search.value);
+        list.replaceChildren(...codes.map((code) => {
+            const row = document.createElement('li');
+            row.id = `currency-${code}`;
+            row.dataset.code = code;
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', String(code === settings.targetCurrency));
+            for (const [className, text] of [['sign', CURRENCY_CODE_TO_SYMBOL[code]], ['name', CURRENCY_NAMES[code]], ['code', code]]) {
+                const part = document.createElement('span');
+                part.className = className;
+                part.textContent = text;
+                row.append(part);
+            }
+            return row;
+        }));
+        element('noCurrency').hidden = codes.length > 0;
+        list.hidden = codes.length === 0;
+        setActive(!search.value.trim() && element(`currency-${settings.targetCurrency}`) || list.firstElementChild);
+    }
+
+    /** The row that Enter takes. */
+    function setActive(row) {
+        list.querySelector('.active')?.classList.remove('active');
+        search.setAttribute('aria-activedescendant', row?.id || '');
+        if (!row) return;
+        row.classList.add('active');
+        row.scrollIntoView({ block: 'nearest' });
+    }
+
+    function choose(row) {
+        if (!row) return;
+        change({ targetCurrency: row.dataset.code });
+        showMain(element('openCurrencies'));
+    }
+
+    search.addEventListener('input', renderCurrencies);
+    search.addEventListener('keydown', (event) => {
+        const active = list.querySelector('.active');
+        if (event.key === 'ArrowDown') setActive(active?.nextElementSibling || active);
+        else if (event.key === 'ArrowUp') setActive(active?.previousElementSibling || active);
+        else if (event.key === 'Enter') choose(active);
+        else return;
+        event.preventDefault();
+    });
+    list.addEventListener('click', event => choose(event.target.closest('li')));
+
+    // ---------------------------------------------------------------------------
+    // Exchange rates
+    // ---------------------------------------------------------------------------
+
+    async function loadRates() {
+        const stored = await chrome.storage.local.get([STORAGE_KEYS.RATES, STORAGE_KEYS.RATES_TIMESTAMP]);
+        rates = stored[STORAGE_KEYS.RATES];
+        ratesTimestamp = stored[STORAGE_KEYS.RATES_TIMESTAMP];
+    }
+
+    function showRatesTime() {
+        clearTimeout(messageTimer);
+        ratesStatus.textContent = ratesTimestamp ? `Updated ${describeTime(new Date(ratesTimestamp))}` : 'Not loaded yet';
+    }
+
+    /** In place of the time, for a moment. */
+    function showRatesMessage(text) {
+        ratesStatus.textContent = text;
+        messageTimer = setTimeout(showRatesTime, MESSAGE_MS);
+    }
+
     syncBtn.addEventListener('click', async () => {
-        syncBtn.textContent = 'Syncing...';
+        clearTimeout(messageTimer);
+        ratesStatus.textContent = 'Updating...';
         syncBtn.disabled = true;
-
         try {
-            const response = await chrome.runtime.sendMessage({ type: 'manual-sync' });
-            if (response && response.status === 'success') {
-                updateLastSyncedTime(response.timestamp);
-                showMsg('Rates updated!');
-                // Note: Timestamp is stored in local storage by service worker, not in sync settings
-            } else if (response && response.status === 'rate-limited') {
-                showMsg(`Try again in ${response.remainingSeconds}s`);
+            const answer = await chrome.runtime.sendMessage({ type: 'manual-sync' });
+            if (answer?.status === 'success') {
+                await loadRates();
+                render();
+            } else if (answer?.status === 'rate-limited') {
+                showRatesMessage(`Try again in ${answer.remainingSeconds} seconds`);
             } else {
-                showMsg('Sync failed.');
+                showRatesMessage('The bank did not answer. Try again later.');
             }
         } catch (err) {
             console.error(err);
-            showMsg('Error syncing.');
+            showRatesMessage('That did not work. Try again later.');
         } finally {
-            syncBtn.textContent = 'Sync Now';
             syncBtn.disabled = false;
         }
     });
 
-    // 5. Debug mode
-    debugMode.addEventListener('change', () => {
-        showReportSection(debugMode.checked);
-        saveSetting('debugMode', debugMode.checked);
-    });
+    // ---------------------------------------------------------------------------
+    // Debug mode
+    // ---------------------------------------------------------------------------
+
     reportBtn.addEventListener('click', saveReport);
-    reportNote.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') saveReport();
+    reportNote.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') saveReport();
     });
-
-    // Helpers - Debounced settings save to prevent race conditions
-    const pendingChanges = {};
-    let saveDebounceTimer = null;
-
-    function saveSetting(key, value) {
-        pendingChanges[key] = value;
-
-        if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-        saveDebounceTimer = setTimeout(async () => {
-            const changesToSave = { ...pendingChanges };
-            // Clear pending before async operation
-            Object.keys(pendingChanges).forEach(k => delete pendingChanges[k]);
-
-            const current = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-            const newSettings = { ...DEFAULT_SETTINGS, ...current[STORAGE_KEYS.SETTINGS], ...changesToSave };
-            await chrome.storage.sync.set({ [STORAGE_KEYS.SETTINGS]: newSettings });
-        }, 100);
-    }
-
-    function updateGlobalState(isEnabled) {
-        if (isEnabled) {
-            mainContent.classList.remove('disabled');
-        } else {
-            mainContent.classList.add('disabled');
-        }
-    }
-
-    function applyAnimationsPreference(disabled) {
-        document.body.classList.toggle('animations-disabled', disabled);
-    }
-
-    function setActivePanel(showSettings) {
-        mainContent.classList.toggle('settings-active', showSettings);
-        primaryPanel.setAttribute('aria-hidden', String(showSettings));
-        settingsPanel.setAttribute('aria-hidden', String(!showSettings));
-        primaryPanel.inert = showSettings;
-        settingsPanel.inert = !showSettings;
-        if (showSettings) settingsPanel.scrollTop = 0;
-        settingsToggle.classList.toggle('active', showSettings);
-        settingsToggle.setAttribute('aria-pressed', String(showSettings));
-        settingsToggle.setAttribute('aria-label', showSettings ? 'Close settings' : 'Open settings');
-    }
-
-    function showReportSection(visible) {
-        reportSection.hidden = !visible;
-        document.body.classList.toggle('debug-mode', visible);
-    }
 
     /** Save what the page recorded as a file. Nothing is sent anywhere. */
     async function saveReport() {
@@ -295,154 +369,5 @@ document.addEventListener('DOMContentLoaded', async () => {
         link.download = `currency-report-${currentHostname || 'page'}-${time}.json`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    }
-
-    function renderDisabledSites(domains) {
-        disabledSitesList.textContent = '';
-        const sortedDomains = [...new Set(domains || [])].sort();
-        disabledSitesEmpty.hidden = sortedDomains.length > 0;
-
-        sortedDomains.forEach((domain) => {
-            const item = document.createElement('li');
-            item.className = 'disabled-site-row';
-
-            const label = document.createElement('span');
-            label.textContent = domain;
-
-            const enableButton = document.createElement('button');
-            enableButton.type = 'button';
-            enableButton.className = 'disabled-site-enable';
-            enableButton.textContent = 'Enable';
-            enableButton.addEventListener('click', async () => {
-                const freshData = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-                const freshSettings = { ...DEFAULT_SETTINGS, ...freshData[STORAGE_KEYS.SETTINGS] };
-                await saveDisabledDomains(
-                    (freshSettings.disabledDomains || []).filter((entry) => entry !== domain),
-                );
-            });
-
-            item.append(label, enableButton);
-            disabledSitesList.appendChild(item);
-        });
-    }
-
-    async function saveDisabledDomains(domains) {
-        const cleanedDomains = [...new Set(domains || [])].sort();
-        const freshData = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-        const freshSettings = { ...DEFAULT_SETTINGS, ...freshData[STORAGE_KEYS.SETTINGS] };
-        await chrome.storage.sync.set({
-            [STORAGE_KEYS.SETTINGS]: {
-                ...freshSettings,
-                disabledDomains: cleanedDomains,
-            },
-        });
-
-        renderDisabledSites(cleanedDomains);
-        if (currentHostname) {
-            currentSiteDisabled = cleanedDomains.includes(currentHostname);
-            updateSiteUI();
-        }
-    }
-
-    function populateCurrencyDropdown(select, query, selectedCode) {
-        const state = getCurrencySearchState(query, selectedCode);
-        const { codes, autoSelectedCode } = state;
-        select.textContent = '';
-
-        if (!state.selectedCode) {
-            const placeholder = document.createElement('option');
-            placeholder.value = '';
-            placeholder.disabled = true;
-            placeholder.selected = true;
-            placeholder.textContent = codes.length
-                ? `Select from ${codes.length} matches`
-                : 'No matching currencies';
-            select.appendChild(placeholder);
-        }
-
-        codes.forEach(code => {
-            const option = document.createElement('option');
-            option.value = code;
-            option.textContent = `${code} - ${CURRENCY_NAMES[code]}`;
-            select.appendChild(option);
-        });
-
-        if (state.selectedCode) {
-            select.value = state.selectedCode;
-        }
-        return autoSelectedCode;
-    }
-
-    function updateLastSyncedTime(timestamp) {
-        if (!timestamp) {
-            lastSynced.textContent = 'Synced: Never';
-            return;
-        }
-        const date = new Date(timestamp);
-        lastSynced.textContent = `Synced: ${date.toLocaleTimeString()} ${date.toLocaleDateString()}`;
-    }
-
-    function showMsg(text) {
-        msgLog.textContent = text;
-        setTimeout(() => {
-            msgLog.textContent = '';
-        }, 3000);
-    }
-
-    async function initSiteToggle(settings) {
-        // Get current tab
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-        if (!tab || !tab.url || !tab.url.startsWith('http')) {
-            return; // Not a web page
-        }
-
-        try {
-            currentHostname = new URL(tab.url).hostname;
-        } catch (e) {
-            return;
-        }
-
-        // Show container
-        siteToggleContainer.style.display = 'flex';
-        siteHostnameEl.textContent = currentHostname;
-        siteHostnameEl.title = currentHostname; // Tooltip for long names
-
-        currentSiteDisabled = (settings.disabledDomains || []).includes(currentHostname);
-        updateSiteUI();
-
-        // Click Handler
-        siteToggleBtn.addEventListener('click', async () => {
-            // Re-fetch latest settings to avoid race conditions
-            const freshData = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-            const freshSettings = { ...DEFAULT_SETTINGS, ...freshData[STORAGE_KEYS.SETTINGS] };
-            let currentList = freshSettings.disabledDomains || [];
-
-            if (currentSiteDisabled) {
-                // Was disabled, now enable -> remove from list
-                currentList = currentList.filter(domain => domain !== currentHostname);
-            } else {
-                // Was enabled, now disable -> add to list
-                if (!currentList.includes(currentHostname)) {
-                    currentList.push(currentHostname);
-                }
-            }
-
-            await saveDisabledDomains(currentList);
-        });
-    }
-
-    function updateSiteUI() {
-        if (currentSiteDisabled) {
-            siteStatusDot.classList.add('disabled');
-            siteToggleBtn.classList.add('disabled');
-            siteToggleBtn.textContent = 'Disabled';
-            siteToggleBtn.setAttribute('aria-label', `Enable extension on ${currentHostname}`);
-        } else {
-            siteStatusDot.classList.remove('disabled');
-            siteToggleBtn.classList.remove('disabled');
-            siteToggleBtn.textContent = 'Enabled';
-            siteToggleBtn.setAttribute('aria-label', `Disable extension on ${currentHostname}`);
-        }
     }
 });

@@ -1,241 +1,137 @@
+/*
+ * The price tag next to a selected price. Every rule starts with the id and everything
+ * is reset first, so that the styles of a page do not reach it.
+ */
+
+#currency-converter-tooltip,
+#currency-converter-tooltip * {
+  all: initial;
+  box-sizing: border-box;
+  color: #000;
+  cursor: default;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+}
+
 #currency-converter-tooltip {
   position: absolute;
   z-index: 2147483647;
-  transform: translate(-50%, -100%);
-  background: rgba(30, 30, 30, 0.95);
-  color: white;
-  padding: 8px 14px;
-  border-radius: 12px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  display: block;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 16px));
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.55)) drop-shadow(0 3px 7px rgb(0 0 0 / 0.3));
+}
+
+/* The tip that points at the selected text */
+#currency-converter-tooltip::after {
+  position: absolute;
+  bottom: -8px;
+  left: var(--cc-tip);
+  width: 20px;
+  height: 9px;
+  margin-left: -10px;
+  background: #ffd400;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  content: "";
+}
+
+#currency-converter-tooltip.cc-below::after {
+  top: -8px;
+  bottom: auto;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* One corner is cut off, and the hole for the string shows the page behind it. */
+#currency-converter-tooltip .cc-tag {
+  display: block;
+  padding: 9px 12px 12px 14px;
+  border-radius: 0 10px 10px;
+  background: #ffd400;
+  clip-path: polygon(20px 0, 100% 0, 100% 100%, 0 100%, 0 20px);
+  mask: radial-gradient(circle at 18px 18px, transparent 4px, #000 4.6px);
+}
+
+#currency-converter-tooltip .cc-original-value {
+  display: block;
+  padding-left: 18px;
   font-size: 14px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-  cursor: default;
-  user-select: none;
-  transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.2s;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(8px);
-  animation: cc-bounce 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  font-weight: 600;
+  line-height: 18px;
 }
 
-#currency-converter-tooltip.cc-has-multiple {
-  padding: 12px 18px;
-  min-width: 180px;
+#currency-converter-tooltip .cc-original-value::after {
+  color: #000;
+  content: " =";
 }
 
-#currency-converter-tooltip:hover {
-  background: rgba(40, 40, 40, 0.98);
-  transform: translate(-50%, -100%) scale(1.02);
-}
-
-/* Flip below selection when near top of viewport */
-#currency-converter-tooltip.cc-below {
-  transform: translate(-50%, 0%);
-  animation: cc-bounce-below 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-}
-
-#currency-converter-tooltip.cc-below:hover {
-  transform: translate(-50%, 0%) scale(1.02);
-}
-
-#currency-converter-tooltip.cc-no-animations,
-#currency-converter-tooltip.cc-no-animations * {
-  animation: none !important;
-  transition: none !important;
-}
-
-.cc-tooltip-content {
+#currency-converter-tooltip .cc-result {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0px;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 3px;
 }
 
-.cc-original-value {
-  font-size: 11px;
-  opacity: 0.5;
-  margin-top: 4px;
-  font-weight: 500;
-  letter-spacing: 0.3px;
-}
-
-.cc-copy-button {
-  appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  min-height: 28px;
-  padding: 4px 10px;
-}
-
-.cc-copy-button:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.cc-copy-button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.cc-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  opacity: 0.7;
-}
-
-.cc-value-container {
-  display: grid;
-  grid-template-areas: "content";
-  align-items: center;
-  justify-items: center;
-  position: relative;
-  height: 48px;
-  min-width: 60px;
-  overflow: hidden;
-}
-
-.cc-value {
-  grid-area: content;
-  font-weight: 600;
-  font-size: 16px;
-  background: linear-gradient(135deg, #fff 0%, #aaa 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  width: auto;
+#currency-converter-tooltip .cc-value {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 33px;
   white-space: nowrap;
+}
+
+#currency-converter-tooltip .cc-copy-button {
+  min-width: 66px;
+  height: 32px;
+  border-radius: 7px;
+  background: #000;
+  color: #ffd400;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
   text-align: center;
 }
 
-.cc-value-entering {
-  transform: translateY(100%);
-  opacity: 0;
+#currency-converter-tooltip .cc-copy-button:hover {
+  background: #3a3a3a;
 }
 
-.cc-value-active {
-  transform: translateY(0);
-  opacity: 1;
+#currency-converter-tooltip button:focus-visible {
+  outline: 2px solid #000;
+  outline-offset: 2px;
 }
 
-.cc-value-exit {
-  transform: translateY(-100%);
-  opacity: 0;
-}
-
-
-
-.cc-header-wrapper {
-  min-height: 20px;
-}
-
-.cc-header-row {
+#currency-converter-tooltip .cc-currency-list {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 2px;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 2px solid #000;
 }
 
-@keyframes cc-bounce {
-  0% {
-    transform: translate(-50%, -80%) scale(0.8);
-    opacity: 0;
-  }
-
-  100% {
-    transform: translate(-50%, -100%) scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes cc-bounce-below {
-  0% {
-    transform: translate(-50%, 20%) scale(0.8);
-    opacity: 0;
-  }
-
-  100% {
-    transform: translate(-50%, 0%) scale(1);
-    opacity: 1;
-  }
-}
-
-.cc-currency-list {
-  display: flex;
-  gap: 4px;
-  background: rgba(255, 255, 255, 0.1);
-  padding: 2px;
-  border-radius: 6px;
-}
-
-.cc-currency-pill {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  cursor: pointer;
-  opacity: 0.6;
-  transition: all 0.2s;
+#currency-converter-tooltip .cc-label {
+  margin-right: 5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
-.cc-currency-pill:hover {
-  opacity: 0.9;
-  background: rgba(255, 255, 255, 0.1);
+#currency-converter-tooltip .cc-currency-pill {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.cc-currency-pill:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.6);
-  outline-offset: 1px;
+#currency-converter-tooltip .cc-currency-pill:hover {
+  background: rgb(0 0 0 / 0.14);
 }
 
-.cc-currency-pill.active {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.25);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-/* Light theme overrides */
-#currency-converter-tooltip.cc-theme-light {
-  background: rgba(255, 255, 255, 0.97);
-  color: #1f2937;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-}
-
-#currency-converter-tooltip.cc-theme-light:hover {
-  background: rgba(248, 248, 248, 0.98);
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-value {
-  background: linear-gradient(135deg, #1f2937 0%, #6b7280 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-currency-list {
-  background: rgba(0, 0, 0, 0.06);
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-copy-button {
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.15);
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-currency-pill:hover {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-currency-pill:focus-visible {
-  outline-color: rgba(0, 0, 0, 0.4);
-}
-
-#currency-converter-tooltip.cc-theme-light .cc-currency-pill.active {
-  background: rgba(0, 0, 0, 0.14);
-  color: #1f2937;
+#currency-converter-tooltip .cc-currency-pill.active {
+  background: #000;
+  color: #ffd400;
 }

@@ -32,7 +32,7 @@ async function open(settings, local) {
         onChanged: { addListener: (listener) => { onChanged = listener; } },
       },
     },
-    CurrencyTooltip: { remove: () => {}, setTheme: () => {} },
+    CurrencyTooltip: { remove: () => {} },
     DebugLog: { turn: () => {} },
     PageScanner: { update: (...args) => calls.updates.push(args) },
   });

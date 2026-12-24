@@ -25,9 +25,6 @@ async function run() {
     context,
   );
 
-  assert.strictEqual(context.CurrencyTooltip.shouldAnimate({ disableAnimations: false }), true);
-  assert.strictEqual(context.CurrencyTooltip.shouldAnimate({ disableAnimations: true }), false);
-
   const copied = await context.CurrencyTooltip.copyValue({
     convertedAmount: 1234.5,
     targetCurrency: 'USD',
@@ -35,6 +32,12 @@ async function run() {
 
   assert.strictEqual(copied, true);
   assert.strictEqual(copiedText, '1,234.50 USD');
+
+  await context.CurrencyTooltip.copyValue({ convertedAmount: -20, targetCurrency: 'EUR', negativeStyle: 'parentheses' });
+  assert.strictEqual(copiedText, '(20.00 EUR)');
+
+  context.navigator.clipboard = undefined; // a page without https
+  assert.strictEqual(await context.CurrencyTooltip.copyValue({ convertedAmount: 1, targetCurrency: 'USD' }), false);
   console.log('tooltip: all tests passed');
 }
 

@@ -43,27 +43,6 @@ var CURRENCY_NAMES = {
   ZAR: 'South African rand',
 };
 
-function filterCurrencyCodes(query, currencyNames = CURRENCY_NAMES) {
-  const normalizedQuery = String(query || '').trim().toLowerCase();
-  return Object.keys(currencyNames)
-    .filter((code) => {
-      if (!normalizedQuery) return true;
-      return code.toLowerCase().includes(normalizedQuery) ||
-        currencyNames[code].toLowerCase().includes(normalizedQuery);
-    })
-    .sort();
-}
-
-function getCurrencySearchState(query, selectedCode, currencyNames = CURRENCY_NAMES) {
-  const codes = filterCurrencyCodes(query, currencyNames);
-  const autoSelectedCode = codes.length === 1 ? codes[0] : null;
-  return {
-    codes,
-    selectedCode: autoSelectedCode || (codes.includes(selectedCode) ? selectedCode : ''),
-    autoSelectedCode,
-  };
-}
-
 var CURRENCY_CODE_TO_SYMBOL = {
   USD: '$',
   EUR: '€',
@@ -222,11 +201,7 @@ function formatConvertedPrice(amount, currencyCode, { outputFormat, compact, neg
 
 var TIMING = {
   DEBOUNCE_MS: 300,
-  TOOLTIP_CLOSE_DELAY_MS: 50,
   COPY_DISPLAY_MS: 1500,
-  VALUE_TRANSITION_MS: 300,
-  STATUS_DISPLAY_MS: 1500,
-  STATUS_FADE_MS: 300,
 };
 
 var LIMITS = {
@@ -247,10 +222,8 @@ var DEFAULT_SETTINGS = {
   outputFormat: 'smart', // 'smart' follows browser locale; 'us' and 'eu' are explicit
   extensionEnabled: true, // Master toggle
   conversionMode: 'auto', // 'auto' (wholescan) or 'interactive' (tooltip)
-  theme: 'system', // 'system', 'light', 'dark'
   disabledDomains: [], // List of domains where extension is disabled
   shortAmounts: true, // Write 283,636 Ft as 284k Ft where the whole amount is too long
-  disableAnimations: false, // Show the popup and the tooltip without motion
   debugMode: false // Record what happens to the prices, for a report from the popup
 };
 
