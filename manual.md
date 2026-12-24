@@ -77,6 +77,7 @@ Run all of them from the repo root: `for file in scripts/*.test.js; do node "$fi
 - `scripts/load.js` loads source files into Node without a browser. Mock a new global that a script needs there or in the test.
 - `browser.test.js` needs Chrome or Chromium (`CHROME_PATH` for another place). It serves the project on a local port and opens these pages: `layouts` (how shops build prices, and that everything can be put back), `layouts?late=...` (the same prices arriving after the page has loaded, in five ways, with the same result), `changes` (a page that changes while it is open, checked frame by frame), `short` (long amounts in small places), `selection` (the tooltip and the settings), `report` (the debug mode) and `popup`. `node scripts/browser.test.js changes` runs one of them.
 - `scripts/currency-detection-testbed.html` is a page for trying the extension by hand.
+- A real Shopify checkout to try things on: `https://theme-refresh-demo.myshopify.com/cart/42961977245948:1`, a demo store of Shopify itself. Its total has one element for each digit.
 
 ## Release
 
