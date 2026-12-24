@@ -7,6 +7,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 
 - Prices that a page splits over several elements now convert as one in the common shop layouts, including raised cents, `129,-`, a code or unit in an element of its own, and numbers with one element for each digit, such as the total of a Shopify checkout.
@@ -86,7 +88,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Improved currency detection when nearby context disambiguates a symbol or refund amount.
 - Fixed scanning and updates inside connected shadow roots and embedded pages.
 
-[Unreleased]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.3.3...v1.4.0
 [1.3.3]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/Tokra110/open-source-currency-converter/compare/v1.3.0...v1.3.1

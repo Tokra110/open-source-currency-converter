@@ -88,6 +88,7 @@ Run all of them from the repo root: `for file in scripts/*.test.js; do node "$fi
 1. Update `manifest.json` (version), `CHANGELOG.md` (Keep a Changelog, SemVer) and `scripts/manifest.test.js`, which checks both.
 2. `python scripts/pack_extension.py` writes `open-source-currency-converter.zip` with `manifest.json`, `LICENSE`, `README.md`, `PRIVACY.md`, `src/` and `icons/`.
 3. The zips are attached to GitHub Releases.
+4. The Chrome Web Store gets the same zip, and the text and the pictures from `store-listing/` when they have changed. `store-listing/source/render.sh` draws the pictures again.
 
 ## Gotchas
 
