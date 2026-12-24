@@ -1,277 +1,81 @@
 /* eslint-disable no-console */
 const assert = require('assert');
-const fs = require('fs');
-const vm = require('vm');
+const { load, plain } = require('./load.js');
 
-async function testContentCaching() {
-  let storedSettings = {
-    extensionEnabled: true,
-    conversionMode: 'interactive',
-    disabledDomains: [],
-  };
-  let settingsGetCalls = 0;
-  let rateRequestCalls = 0;
-  let storageChangeListener = null;
-  let selectionChangeListener = null;
-  const scannerInitCalls = [];
-  const scannerUpdateCalls = [];
+const FILES = ['src/shared/constants.js', 'src/background/rates.js', 'src/background/service-worker.js'];
+const XML = `<Cube time='2026-12-23'>
+  <Cube currency='USD' rate='1.1000'/>
+  <Cube currency="HUF" rate="360.50" />
+  <Cube currency='XXX' rate='0'/>
+</Cube>`;
 
-  const fastSetTimeout = (callback, delay) => setTimeout(
-    callback,
-    Math.min(Number(delay) || 0, 1),
-  );
-
-  const context = {
-    console,
-    Intl,
-    URL,
-    setTimeout: fastSetTimeout,
+/** Start the service worker with these stored values. `answer` is what the ECB sends. */
+function start(local, answer = XML) {
+  const calls = { reads: 0, fetches: 0 };
+  let onMessage = null;
+  const context = load(FILES, {
+    AbortController,
     clearTimeout,
-    document: {
-      addEventListener: (type, listener) => {
-        if (type === 'selectionchange') selectionChangeListener = listener;
-      },
-      getElementById: () => null,
-    },
-    window: {
-      location: {
-        hostname: 'frame.example',
-        ancestorOrigins: ['https://shop.example'],
-      },
-      addEventListener: () => {},
-      getSelection: () => ({ toString: () => '$10' }),
-      matchMedia: () => ({ matches: false }),
+    setTimeout: (callback, delay) => setTimeout(callback, delay > 5000 ? delay : 1), // no waiting between retries
+    console: { ...console, warn: () => {}, error: () => {} },
+    importScripts: () => {},
+    fetch: async () => {
+      calls.fetches++;
+      return { ok: true, status: 200, text: async () => answer };
     },
     chrome: {
       runtime: {
-        onMessage: { addListener: () => {} },
-        sendMessage: async (message) => {
-          if (message.type === 'get-rates') {
-            rateRequestCalls++;
-            return { rates: { EUR: 1, USD: 1.2 } };
-          }
-          return undefined;
-        },
+        onInstalled: { addListener: () => {} },
+        onMessage: { addListener: (listener) => { onMessage = listener; } },
       },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
       storage: {
-        sync: {
+        sync: { get: async () => ({}), set: async () => {} },
+        local: {
           get: async () => {
-            settingsGetCalls++;
-            return { settings: storedSettings };
+            calls.reads++;
+            await new Promise(resolve => setTimeout(resolve, 5));
+            return local;
           },
-        },
-        onChanged: {
-          addListener: (listener) => {
-            storageChangeListener = listener;
-          },
+          set: async values => Object.assign(local, values),
         },
       },
     },
-    CurrencyTooltip: {
-      remove: () => {},
-      show: () => {},
-    },
-    CurrencyDetector: {
-      detectCurrency: () => null,
-    },
-    PageScanner: {
-      init: (...args) => scannerInitCalls.push(args),
-      updateSettings: (...args) => scannerUpdateCalls.push(args),
-    },
-  };
-
-  vm.createContext(context);
-  vm.runInContext(
-    [
-      fs.readFileSync('src/shared/constants.js', 'utf8'),
-      fs.readFileSync('src/content/content.js', 'utf8'),
-    ].join('\n'),
-    context,
-  );
-
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.strictEqual(settingsGetCalls, 1);
-  assert.strictEqual(rateRequestCalls, 0);
-  assert.strictEqual(scannerInitCalls.length, 1);
-  assert.strictEqual(scannerInitCalls[0][1], null);
-
-  selectionChangeListener();
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.strictEqual(settingsGetCalls, 1);
-
-  const interactiveSettings = storedSettings;
-  storedSettings = {
-    ...storedSettings,
-    conversionMode: 'auto',
-  };
-  await storageChangeListener({
-    settings: {
-      oldValue: interactiveSettings,
-      newValue: storedSettings,
-    },
-  }, 'sync');
-  assert.strictEqual(rateRequestCalls, 1);
-  assert.strictEqual(scannerUpdateCalls.length, 1);
-
-  const autoSettings = storedSettings;
-  storedSettings = {
-    ...storedSettings,
-    disabledDomains: ['shop.example'],
-  };
-  await storageChangeListener({
-    settings: {
-      oldValue: autoSettings,
-      newValue: storedSettings,
-    },
-  }, 'sync');
-  assert.strictEqual(rateRequestCalls, 1);
-  assert.strictEqual(scannerUpdateCalls.length, 2);
-  assert.strictEqual(scannerUpdateCalls[1][1], null);
-
-  const disabledSettings = storedSettings;
-  storedSettings = {
-    ...storedSettings,
-    theme: 'dark',
-  };
-  await storageChangeListener({
-    settings: {
-      oldValue: disabledSettings,
-      newValue: storedSettings,
-    },
-  }, 'sync');
-  assert.strictEqual(rateRequestCalls, 1);
-  assert.strictEqual(scannerUpdateCalls.length, 3);
+  });
+  const ask = type => new Promise(resolve => assert.strictEqual(onMessage({ type }, {}, resolve), true));
+  return { calls, context, local, ask, send: type => onMessage({ type }, {}, () => {}) };
 }
 
 async function run() {
-  let sentMessage = null;
   const now = new Date().toISOString();
-  const context = {
-    console,
-    Intl,
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    fetch,
-    importScripts: () => {},
-    chrome: {
-      runtime: {
-        onInstalled: { addListener: () => {} },
-        onMessage: { addListener: () => {} },
-      },
-      alarms: {
-        create: () => {},
-        onAlarm: { addListener: () => {} },
-      },
-      storage: {
-        sync: {
-          get: async () => ({ settings: { disableAnimations: true } }),
-          set: async () => {},
-        },
-        local: {
-          get: async () => ({
-            rates: { EUR: 1, USD: 1.2 },
-            ratesTimestamp: now,
-          }),
-          set: async () => {},
-        },
-      },
-      tabs: {
-        sendMessage: (...args) => {
-          sentMessage = args;
-        },
-      },
-    },
-  };
+  const lastWeek = new Date(Date.now() - 7 * 24 * 3600000).toISOString();
 
-  vm.createContext(context);
-  vm.runInContext(
-    [
-      fs.readFileSync('src/shared/constants.js', 'utf8'),
-      fs.readFileSync('src/background/rates.js', 'utf8'),
-      fs.readFileSync('src/background/service-worker.js', 'utf8'),
-    ].join('\n'),
-    context,
-  );
+  // Many tabs that ask at the same time cost one look into the storage.
+  const fresh = start({ rates: { USD: 1.2 }, ratesTimestamp: now });
+  const answers = await Promise.all([fresh.ask('get-rates'), fresh.ask('get-rates')]);
+  assert.deepStrictEqual(plain(answers), [{ rates: { USD: 1.2 } }, { rates: { USD: 1.2 } }]);
+  assert.deepStrictEqual(fresh.calls, { reads: 1, fetches: 0 });
 
-  await context.handleCurrencyDetected(
-    {
-      detection: {
-        amount: 10,
-        currencies: ['EUR'],
-        selectionText: '€10',
-        symbol: '€',
-      },
-    },
-    { tab: { id: 42 }, frameId: 7 },
-  );
+  // Old rates are replaced, missing ones fetched.
+  for (const stored of [{ rates: { USD: 1.2 }, ratesTimestamp: lastWeek }, {}]) {
+    const worker = start(stored);
+    assert.deepStrictEqual(plain((await worker.ask('get-rates')).rates), { USD: 1.1, HUF: 360.5 });
+    assert.deepStrictEqual(plain(worker.local.rates), { USD: 1.1, HUF: 360.5 });
+    assert.strictEqual(worker.context.isRateStale(worker.local.ratesTimestamp), false);
+  }
 
-  assert(sentMessage);
-  assert.strictEqual(sentMessage[0], 42);
-  assert.strictEqual(sentMessage[2].frameId, 7);
-  assert.strictEqual(sentMessage[1].data.disableAnimations, true);
+  // An answer without rates must not wipe out the stored ones.
+  const broken = start({ rates: { USD: 1.2 }, ratesTimestamp: lastWeek }, '<html>Maintenance</html>');
+  assert.deepStrictEqual(plain((await broken.ask('get-rates')).rates), { USD: 1.2 });
+  assert.deepStrictEqual(broken.local.rates, { USD: 1.2 });
 
-  let localGetCalls = 0;
-  const coalescingContext = {
-    console,
-    Intl,
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    fetch,
-    importScripts: () => {},
-    chrome: {
-      runtime: {
-        onInstalled: { addListener: () => {} },
-        onMessage: { addListener: () => {} },
-      },
-      alarms: {
-        create: () => {},
-        onAlarm: { addListener: () => {} },
-      },
-      storage: {
-        sync: {
-          get: async () => ({ settings: {} }),
-          set: async () => {},
-        },
-        local: {
-          get: async () => {
-            localGetCalls++;
-            await new Promise(resolve => setTimeout(resolve, 10));
-            return {
-              rates: { EUR: 1, USD: 1.2 },
-              ratesTimestamp: now,
-            };
-          },
-          set: async () => {},
-        },
-      },
-      tabs: {
-        sendMessage: () => {},
-      },
-    },
-  };
-  vm.createContext(coalescingContext);
-  vm.runInContext(
-    [
-      fs.readFileSync('src/shared/constants.js', 'utf8'),
-      fs.readFileSync('src/background/rates.js', 'utf8'),
-      fs.readFileSync('src/background/service-worker.js', 'utf8'),
-    ].join('\n'),
-    coalescingContext,
-  );
+  // The popup may ask for new rates once a minute.
+  const popup = start({});
+  assert.strictEqual((await popup.ask('manual-sync')).status, 'success');
+  assert.strictEqual((await popup.ask('manual-sync')).status, 'rate-limited');
+  assert.strictEqual(popup.calls.fetches, 1);
 
-  const [firstRates, secondRates] = await Promise.all([
-    coalescingContext.resolveRates(),
-    coalescingContext.resolveRates(),
-  ]);
-  assert.deepStrictEqual(
-    JSON.parse(JSON.stringify(firstRates)),
-    JSON.parse(JSON.stringify(secondRates)),
-  );
-  assert.strictEqual(localGetCalls, 1);
-
-  await testContentCaching();
+  assert.strictEqual(popup.send('something-else'), false);
 
   console.log('service-worker: all tests passed');
 }

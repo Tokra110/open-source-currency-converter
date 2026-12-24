@@ -47,25 +47,22 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-// --- Message handler (single listener for all content script messages) ---
+// --- Message handler (single listener for the popup and the content scripts) ---
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === 'currency-detected') {
-    handleCurrencyDetected(message, sender);
-  } else if (message.type === 'recalculate-conversion') {
-    handleRecalculation(message, sender);
-  } else if (message.type === 'manual-sync') {
+  if (message.type === 'manual-sync') {
     handleManualSync(sendResponse);
     return true; // async response
-  } else if (message.type === 'get-rates') {
+  }
+  if (message.type === 'get-rates') {
     handleGetRates(sendResponse);
     return true; // async response
   }
-  return true;
+  return false;
 });
 
 /**
- * Handle get-rates request from content script for page scanner.
+ * Content scripts read the stored rates themselves and ask only when those are missing or too old.
  */
 async function handleGetRates(sendResponse) {
   const rates = await resolveRates();
@@ -147,81 +144,5 @@ async function resolveRatesUncached() {
   } catch (err) {
     console.error('[OpenSourceCurrencyConverter] Rate fetch failed:', err.message);
     return null;
-  }
-}
-
-async function handleCurrencyDetected(message, sender) {
-  const settingsResult = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
-  const config = { ...DEFAULT_SETTINGS, ...(settingsResult[STORAGE_KEYS.SETTINGS] || {}) };
-
-  if (!message.detection || message.detection.selectionText.length > LIMITS.MAX_SELECTION_LENGTH) return;
-
-  const rates = await resolveRates();
-  if (!rates) return;
-
-  const fromCurrency = chooseDetectedCurrency(message.detection, config);
-  if (!fromCurrency) return;
-
-  if (fromCurrency === config.targetCurrency) return;
-
-  try {
-    const convertedAmount = convertCurrency(message.detection.amount, fromCurrency, config.targetCurrency, rates);
-
-    chrome.tabs.sendMessage(sender.tab.id, {
-      type: 'show-conversion',
-      data: {
-        originalAmount: message.detection.amount,
-        originalCurrency: fromCurrency,
-        originalSymbol: message.detection.symbol,
-        possibleCurrencies: message.detection.currencies,
-        convertedAmount,
-        targetCurrency: config.targetCurrency,
-        outputFormat: config.outputFormat,
-        disableAnimations: config.disableAnimations,
-        negativeStyle: message.detection.negativeStyle,
-        compact: message.detection.compact,
-      }
-    }, { frameId: sender.frameId });
-  } catch (err) {
-    console.error('[OpenSourceCurrencyConverter] Auto-conversion failed:', err.message);
-  }
-}
-
-async function handleRecalculation(message, sender) {
-  const {
-    amount,
-    fromCurrency,
-    targetCurrency,
-    originalSymbol,
-    possibleCurrencies,
-    outputFormat,
-    disableAnimations,
-    negativeStyle,
-    compact,
-  } = message.data;
-
-  const rates = await resolveRates();
-  if (!rates) return;
-
-  try {
-    const convertedAmount = convertCurrency(amount, fromCurrency, targetCurrency, rates);
-
-    chrome.tabs.sendMessage(sender.tab.id, {
-      type: 'show-conversion',
-      data: {
-        originalAmount: amount,
-        originalCurrency: fromCurrency,
-        originalSymbol,
-        possibleCurrencies,
-        convertedAmount,
-        targetCurrency,
-        outputFormat,
-        disableAnimations,
-        negativeStyle,
-        compact,
-      }
-    }, { frameId: sender.frameId });
-  } catch (err) {
-    console.error('[OpenSourceCurrencyConverter] Recalculation failed:', err.message);
   }
 }

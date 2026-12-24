@@ -26,12 +26,14 @@
         "https://*/*"
       ],
       "css": [
-        "src/content/tooltip.css",
-        "src/content/page-scanner.css"
+        "src/content/tooltip.css"
       ],
       "js": [
         "src/shared/constants.js",
+        "src/content/currency-marks.js",
         "src/content/currency-detector.js",
+        "src/content/page-context.js",
+        "src/content/split-price.js",
         "src/content/tooltip.js",
         "src/content/page-scanner.js",
         "src/content/content.js"

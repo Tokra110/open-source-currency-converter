@@ -7,6 +7,29 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Prices that a page splits over several elements now convert as one in the common shop layouts, including raised cents, `129,-`, and a code or unit in an element of its own.
+- Ranges such as `$10-20` or `10 to 20 euros`, amounts written with millions or billions in many languages, and currency names with endings are recognized.
+- The country of a site, its language, and the currency a shop states for search engines now tell which dollar, yen, or krone a bare symbol means. The default from the settings applies when the page does not say.
+- Old prices in Bulgarian lev and Croatian kuna convert with their fixed euro rates.
+
+### Changed
+
+- Prices now change in place without any animation. Only the text of a price changes, nothing is added to the page, and switching off restores every text exactly.
+- Marks that also mean something else, such as `R`, `RM`, `TL`, `Ft`, or `pounds`, convert only when the page shows that it uses that currency.
+- Large pages convert in a fraction of the time, and new content converts before it is painted.
+- Very small amounts keep two significant digits, so `$0.002` no longer turns into zero, and large ones move to the word that fits: `$954 billion` becomes `328 trillion Ft`.
+- The selection tooltip reads stored rates directly and also works on split prices.
+- The option to disable animations now concerns the popup and the selection tooltip only.
+
+### Fixed
+
+- Stopped converting look-alikes: versions and models (`PHP 8.2`, `Canon EOS R5`), sports and engine norms (`Euro 2024`, `Euro 6`), words (`won 3 titles`, `800 brands`), opening hours (`Mo-Fr 9:00`), and fuel (`95 RON`).
+- Stopped converting exchange rates, dollars or pesos that have no European Central Bank rate, and `$1` in program code on GitHub.
+- Fixed `$0.075` being read as 75, the second price of `$10 - $20` as negative, and sale prices as one number.
+- Fixed labels disappearing from charts and fields disappearing from forms next to a price.
+
 ## [1.3.3] - 2026-07-25
 
 ### Changed

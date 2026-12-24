@@ -1,6 +1,6 @@
 # Privacy Policy for Open Source Currency Converter
 
-**Last updated: July 25, 2026**
+**Last updated: December 24, 2026**
 
 This Privacy Policy describes how Open Source Currency Converter ("we", "us", or "our") handles your information in connection with your use of our browser extension.
 
@@ -9,7 +9,7 @@ This Privacy Policy describes how Open Source Currency Converter ("we", "us", or
 We are committed to user privacy. **We do not collect, store, share, or sell any of your personal data.**
 
 ### 1. Website Content
-The extension temporarily scans the text of the web pages you visit solely for the purpose of identifying and converting currency amounts.
+The extension temporarily scans the text of the web pages you visit, together with the address, language, and currency a page states about itself, solely for the purpose of identifying and converting currency amounts.
 *   **Processing:** All processing happens locally on your device.
 *   **Storage:** No website content is stored or transmitted to our servers.
 

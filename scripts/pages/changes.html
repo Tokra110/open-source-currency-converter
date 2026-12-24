@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A page that changes while it is open</title>
+  <style>
+    .box { overflow: hidden; white-space: nowrap; font: 16px monospace; }
+  </style>
+</head>
+<body>
+<div id="narrow" class="box" style="width: 80px;">$1299.99</div>
+<div id="wide" class="box" style="width: 200px;">$1299.99</div>
+<p id="hover"><span title="own">$10.00</span><i>$20.00</i><u>none</u></p>
+
+<script src="helpers.js"></script>
+<!-- content scripts -->
+<script>
+  /**
+   * What sites do with their prices after we have converted them.
+   *
+   * `act` gets the element and the text nodes it had before the conversion, because a
+   * site keeps those and writes to them later. `screens` lists everything the reader
+   * sees from then on, frame by frame: the old price must never flash up. `shown` is
+   * for cases where only the end counts. `site` is what has to be there once the
+   * extension is switched off.
+   */
+  const scenarios = {
+    'new amount in the same text': {
+      html: '$10.00',
+      act: (item, [text]) => { text.nodeValue = '$25.00'; },
+      screens: ['3,273 Ft', '8,182 Ft'],
+      site: '$25.00',
+    },
+    'new amount as a new text': {
+      html: '$10.00',
+      act: (item) => { item.textContent = '$25.00'; },
+      screens: ['3,273 Ft', '8,182 Ft'],
+      site: '$25.00',
+    },
+    'no longer a price': {
+      html: '$10.00',
+      act: (item, [text]) => { text.nodeValue = 'Calculated at next step'; },
+      screens: ['3,273 Ft', 'Calculated at next step'],
+      site: 'Calculated at next step',
+    },
+    'settles through several amounts': {
+      html: '$10.00',
+      act: async (item, [text]) => {
+        for (const amount of ['$11.00', '$12.00', '$13.00', '$14.00', '$15.00']) {
+          text.nodeValue = amount;
+          await wait(60);
+        }
+      },
+      screens: ['3,273 Ft', '4,909 Ft'],
+      site: '$15.00',
+    },
+    'writes the same amount again and again': {
+      html: '$10.00',
+      act: async (item, [text]) => {
+        for (let count = 0; count < 20; count++) {
+          text.nodeValue = '$10.00';
+          await wait(20);
+        }
+      },
+      screens: ['3,273 Ft'],
+      site: '$10.00',
+    },
+    'insists on its own text': {
+      html: '$10.00',
+      before: (item) => {
+        let fights = 0;
+        new MutationObserver(() => {
+          if (item.textContent === '$10.00') return;
+          item.firstChild.nodeValue = '$10.00';
+          item.dataset.fights = ++fights;
+        }).observe(item, { subtree: true, characterData: true, childList: true });
+      },
+      act: item => check('gives up soon', Number(item.dataset.fights) > 0 && Number(item.dataset.fights) < 30, true),
+      shown: '$10.00',
+      site: '$10.00',
+    },
+    'another currency': {
+      html: '$10.00',
+      act: (item, [text]) => { text.nodeValue = '€9.00'; },
+      screens: ['3,273 Ft', '3,240 Ft'],
+      site: '€9.00',
+    },
+    'two prices in one text': {
+      html: 'Total $10.00 and $20.00 shipping',
+      act: (item, [text]) => { text.nodeValue = 'Total $25.00 and $50.00 shipping'; },
+      screens: ['Total 3,273 Ft and 6,545 Ft shipping', 'Total 8,182 Ft and 16,364 Ft shipping'],
+      site: 'Total $25.00 and $50.00 shipping',
+    },
+
+    'split price, one part changes': {
+      html: '<span>$</span><span>40</span><sup>99</sup>',
+      act: (item, [, whole]) => { whole.nodeValue = '45'; },
+      screens: ['13,415 Ft', '15,051 Ft'],
+      site: '$4599',
+    },
+    'split price, one part goes': {
+      html: '<span>$</span><span>40</span><sup>99</sup>',
+      act: item => item.querySelector('sup').remove(),
+      shown: '13,091 Ft',
+      site: '$40',
+    },
+    'split price, all parts are new': {
+      html: '<span>$</span><span>40</span><sup>99</sup>',
+      act: (item) => { item.innerHTML = '<span>$</span><span>20</span><sup>50</sup>'; },
+      shown: '6,709 Ft',
+      site: '$2050',
+    },
+
+    'new content': {
+      html: '',
+      act: (item) => { item.innerHTML = '<p>Now $10.00</p>'; },
+      screens: ['Now 3,273 Ft'],
+      site: 'Now $10.00',
+    },
+    'the text comes late': {
+      html: '<span></span>',
+      act: (item) => { item.firstChild.textContent = '$10'; },
+      screens: ['3,273 Ft'],
+      site: '$10',
+    },
+    'the amount comes late': {
+      html: '<span>$</span><span></span>',
+      act: (item) => { item.lastChild.textContent = '40'; },
+      screens: ['13,091 Ft'],
+      site: '$40',
+    },
+    'the sign comes late': {
+      html: '<span>40</span><span></span>',
+      act: (item) => { item.lastChild.textContent = '€'; },
+      screens: ['14,400 Ft'],
+      site: '40€',
+    },
+    'the code comes late': {
+      html: '<b>$40</b> <span></span>',
+      act: (item) => { item.lastChild.textContent = 'CAD'; },
+      shown: '9,000 Ft',
+      site: '$40 CAD',
+    },
+    // More than fits into one frame, so it comes after the others.
+    'a long list at once': {
+      html: '',
+      act: async (item) => {
+        await wait(1000);
+        item.innerHTML = Array(400).fill('<b>$10.00</b>').join(' ');
+      },
+      shown: Array(400).fill('3,273 Ft').join(' '),
+      site: Array(400).fill('$10.00').join(' '),
+    },
+
+    'a copy of a converted price': {
+      html: '<b>$10.00</b>',
+      act: item => item.append(' ', item.firstChild.cloneNode(true)),
+      screens: ['3,273 Ft 3,273 Ft'],
+      site: '$10.00 $10.00',
+    },
+    'moved to another place': {
+      html: '<b>$10.00</b><p></p>',
+      act: item => item.lastChild.append(item.firstChild),
+      screens: ['3,273 Ft'],
+      site: '$10.00',
+    },
+    'changed while it is away': {
+      html: '<b>$10.00</b>',
+      act: async (item, [text]) => {
+        const element = item.firstChild;
+        element.remove();
+        text.nodeValue = '$25.00';
+        await wait(100);
+        item.append(element);
+      },
+      shown: '8,182 Ft',
+      site: '$25.00',
+    },
+
+    'a clock': {
+      html: '12:00:01',
+      act: async (item, [text]) => {
+        for (let second = 2; second < 10; second++) {
+          text.nodeValue = `12:00:0${second}`;
+          await wait(30);
+        }
+      },
+      shown: '12:00:09',
+      site: '12:00:09',
+    },
+    'an editor': {
+      html: '<div contenteditable="true">text</div>',
+      act: (item) => { item.firstChild.textContent = '$10.00 and 3,273 Ft'; },
+      shown: '$10.00 and 3,273 Ft',
+      site: '$10.00 and 3,273 Ft',
+    },
+
+    'a new web component': {
+      html: '',
+      act: async (item) => {
+        customElements.define('x-price', class extends HTMLElement {
+          connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<p>$10.00</p>'; }
+        });
+        item.innerHTML = '<x-price></x-price>';
+        await wait(300);
+        item.firstChild.shadowRoot.querySelector('p').textContent = '$25.00';
+      },
+      screens: ['3,273 Ft', '8,182 Ft'],
+      site: '$25.00',
+    },
+    // No event tells about this one, so it takes a moment.
+    'an old element becomes a web component': {
+      html: '<div></div>',
+      act: (item) => { item.firstChild.attachShadow({ mode: 'open' }).innerHTML = '<p>$10.00</p>'; },
+      shown: '3,273 Ft',
+      site: '$10.00',
+    },
+  };
+
+  // Right under the body, so that "CAD" in one case says nothing about the others.
+  const names = Object.keys(scenarios);
+  const items = names.map((name) => {
+    const item = document.createElement('li');
+    item.innerHTML = scenarios[name].html;
+    document.body.append(item);
+    scenarios[name].before?.(item);
+    return item;
+  });
+
+  function textNodes(item) {
+    const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+
+  /** Note every text that gets onto the screen. */
+  function watchScreens() {
+    const screens = items.map(() => []);
+    let running = true;
+    (function look() {
+      items.forEach((item, index) => {
+        const text = textOf(item);
+        if (screens[index][screens[index].length - 1] !== text) screens[index].push(text);
+      });
+      if (running) requestAnimationFrame(look);
+    })();
+    return { screens, stop: () => { running = false; } };
+  }
+
+  report(async () => {
+    const element = id => document.getElementById(id);
+    const kept = items.map(textNodes);
+    const untouched = { hover: element('hover').innerHTML, narrow: element('narrow').outerHTML };
+    changeSettings({ conversionMode: 'auto' });
+    await waitFor(() => /Ft/.test(textOf(element('hover'))));
+    await wait(300);
+
+    const watcher = watchScreens();
+    watcher.screens.forEach((screens) => { screens.length = 0; });
+    names.forEach((name, index) => scenarios[name].act(items[index], kept[index]));
+    // A page that is loaded is searched for late web components after 1.5 seconds.
+    await wait(2500);
+    watcher.stop();
+    names.forEach((name, index) => {
+      const { screens, shown } = scenarios[name];
+      if (screens) check(name, watcher.screens[index], screens);
+      else check(name, textOf(items[index]), shown);
+    });
+
+    // The original price on hover
+    const point = target => target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, composed: true }));
+    const [own, plain, none] = element('hover').children;
+    point(own);
+    check('hover', own.title, 'Original: $10.00 (USD)');
+    point(plain);
+    check('hover the next one', [own.title, plain.title], ['own', 'Original: $20.00 (USD)']);
+    point(none);
+    check('hover something else', [own.title, plain.hasAttribute('title'), none.hasAttribute('title')], ['own', false, false]);
+
+    // A longer amount in a tight box
+    const { narrow, wide } = { narrow: element('narrow'), wide: element('wide') };
+    check('fits a narrow box', [narrow.scrollWidth <= narrow.clientWidth, parseFloat(getComputedStyle(narrow).fontSize) < 16], [true, true]);
+    check('keeps its size in a wide box', getComputedStyle(wide).fontSize, '16px');
+
+    // Other settings
+    const first = items[0];
+    changeSettings({ theme: 'dark' });
+    check('another theme changes no price', textOf(first), '8,182 Ft');
+    changeSettings({ targetCurrency: 'EUR' });
+    await waitFor(() => /€/.test(textOf(first)));
+    check('another target currency', textOf(first), '22.73 €');
+    check('a price in the target currency', textOf(items[names.indexOf('another currency')]), '€9.00');
+    store('local', { rates: { ...RATES, USD: 1 } });
+    await waitFor(() => /25.00 €/.test(textOf(first)));
+    check('new rates', textOf(first), '25.00 €');
+
+    changeSettings({ conversionMode: 'interactive' });
+    names.forEach((name, index) => check(`${name}, switched off`, textOf(items[index]), scenarios[name].site));
+    check('everything else as it was', [element('hover').innerHTML, narrow.outerHTML], [untouched.hover, untouched.narrow]);
+    check('nothing counted any more', PageScanner.getReplacementCount(), 0);
+    first.firstChild.nodeValue = '$30.00';
+    await wait(300);
+    check('stays off', textOf(first), '$30.00');
+
+    changeSettings({ conversionMode: 'auto', targetCurrency: 'HUF' });
+    await waitFor(() => /Ft/.test(textOf(first)));
+    check('on again', textOf(first), '10,800 Ft');
+  });
+</script>
+</body>
+</html>

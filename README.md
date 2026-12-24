@@ -7,15 +7,16 @@ A privacy-focused Manifest V3 Chrome extension that finds currency amounts on we
 - Two conversion modes:
   - **Hybrid:** Converts prices across the page and also shows selection tooltips.
   - **Interactive:** Leaves the page unchanged and shows conversions only when you select a price.
-- Detects currency symbols, ISO codes, and currency names.
+- Detects currency symbols, ISO codes, and currency names in many languages.
+- Tells prices from look-alikes such as `PHP 8.2`, `Euro 2024`, or `Canon EOS R5`.
 - Handles US, European, Indian, and Swiss number grouping.
-- Supports negative amounts, accounting-style refunds, and compact values such as `$2.5M`.
-- Converts prices in embedded frames and open shadow roots.
-- Lets you choose defaults for ambiguous symbols such as `$`, `¥`, and `kr`.
+- Supports ranges, negative amounts, accounting-style refunds, and compact values such as `$2.5M`.
+- Converts prices that a page splits over several elements, and prices in embedded frames and open shadow roots.
+- Works out from the page what an ambiguous symbol such as `$`, `¥`, or `kr` means, and lets you choose the default when the page does not say.
 - Keeps input detection and converted-value display formats separate.
 - Copies converted values from the selection tooltip.
 - Disables the extension on individual sites.
-- Offers an option to disable extension animations.
+- Changes prices in place, without motion and without touching the layout of the page.
 - Uses cached ECB rates when the network is unavailable.
 - Contains no analytics, tracking, ads, or remote code.
 
@@ -37,9 +38,9 @@ Select the extension icon to open the popup.
 - **On this site:** Enable or disable conversion for the current top-level site and all its frames.
 - **Mode:** Choose Hybrid or Interactive behavior.
 - **Convert to:** Search for and select the target currency.
-- **Currency recognition:** Choose what ambiguous symbols mean.
+- **Currency recognition:** Choose what ambiguous symbols mean when the page does not say.
 - **Number formats:** Configure how source prices are read and converted values are displayed.
-- **Disable animations:** Show page replacements and selection tooltips without motion.
+- **Disable animations:** Show the popup and the selection tooltip without motion.
 - **Disabled sites:** Review and re-enable sites from one list.
 - **Sync now:** Refresh ECB rates manually, subject to a one-minute rate limit.
 
@@ -47,9 +48,11 @@ Select the extension icon to open the popup.
 
 ### Hybrid mode
 
-The extension scans page text in small idle-time chunks and replaces recognized prices with converted values. Hover over a replacement to see its original amount. Selecting a price also opens the detailed conversion tooltip.
+The extension reads the text of the page in short slices and writes the converted amounts in place of the prices. Only the text changes: nothing is added to the page, and switching the extension off puts every price back exactly as it was. Hover over a converted price to see the original amount. Selecting a price that was left alone opens the conversion tooltip.
 
-Dynamic page updates, embedded frames, and open shadow roots are scanned as they appear. Editable fields, password and payment forms, scripts, styles, and extension-owned elements are excluded.
+A number next to a currency mark is not always a price. Marks that also mean something else, such as `R`, `Ft`, or `pounds`, count only when the page shows that it uses that currency: by the country of its address, its language, the currency a shop states for search engines, or other prices on the page. The same facts tell which dollar or krone is meant. Tables of exchange rates stay as they are, and so does money that the European Central Bank has no rate for.
+
+Dynamic page updates, embedded frames, and open shadow roots are followed as they appear. Editable fields, embedded password and payment forms, code, and drawings are excluded.
 
 ### Interactive mode
 
@@ -63,11 +66,13 @@ Rates are cached locally for offline use. User settings are stored with `chrome.
 
 ## Tests
 
-Run the browser-independent regression suite with:
+Run the regression suite with:
 
 ```bash
 for file in scripts/*.test.js; do node "$file"; done
 ```
+
+`browser.test.js` opens its test pages in headless Chrome or Chromium. The other tests need only Node.
 
 ## Packaging
 

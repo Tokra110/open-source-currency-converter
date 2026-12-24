@@ -1,223 +1,154 @@
 /**
- * Content script: listens for text selection changes,
- * runs currency detection, and communicates with the service worker.
+ * Loads the settings and the rates, starts the page scanner in Hybrid mode and
+ * shows the tooltip for a selected price in both modes.
  */
 
 (() => {
-  let debounceTimer = null;
-  let lastDetection = null;
-  let currentTheme = DEFAULT_SETTINGS.theme;
-  let settingsCache = null;
-  let settingsLoadPromise = null;
-  let settingsCacheVersion = 0;
-  let scannerRates = null;
-  let scannerInitialized = false;
-  let scannerUpdateVersion = 0;
   const siteHostname = getSiteHostname(window.location);
+  let settings = null;
+  let ratesPromise = null;
+  let selectionTimer = null;
 
-  // Load initial theme setting
-  getSettings().then(s => { currentTheme = s.theme; });
+  // ---------------------------------------------------------------------------
+  // Settings and rates
+  // ---------------------------------------------------------------------------
 
-  // Listen for selection changes
-  document.addEventListener('selectionchange', onSelectionChange);
-
-  // Clean up on page unload (pagehide preserves bfcache compatibility)
-  window.addEventListener('pagehide', () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    CurrencyTooltip.remove();
-  });
-
-  // Listen for conversion responses from the service worker
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message.type === 'show-conversion') {
-      CurrencyTooltip.show(message.data, currentTheme);
-    }
-  });
-
-  function onSelectionChange() {
-    // Clear existing tooltip on any selection change
-    CurrencyTooltip.remove();
-
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-    }
-
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      processSelection();
-    }, TIMING.DEBOUNCE_MS);
-  }
-
-  async function processSelection() {
-    const selection = window.getSelection();
-    const text = selection?.toString().trim();
-
-    if (!text || text.length === 0 || text.length > LIMITS.MAX_SELECTION_LENGTH) {
-      lastDetection = null;
-      return;
-    }
-
-    const settings = await getSettings();
-
-    // Selection tooltips are available in both Interactive and Hybrid modes.
-    if (!settings.extensionEnabled) {
-      lastDetection = null;
-      return;
-    }
-
-    // Check Site-Specific Disable
-    if (isSiteDisabled(settings)) {
-      lastDetection = null;
-      return;
-    }
-
-    const detection = CurrencyDetector.detectCurrency(text, settings.numberFormat, {
-      maxLength: LIMITS.MAX_SELECTION_LENGTH,
-      startIndex: 0,
-    });
-
-    if (!detection) {
-      lastDetection = null;
-      return;
-    }
-
-    // Currency reordering is handled by the service worker
-    lastDetection = { ...detection, selectionText: text };
-    sendMessage({ type: 'currency-detected', detection: lastDetection });
-  }
-
-  async function getSettings() {
-    if (settingsCache) return settingsCache;
-    if (settingsLoadPromise) return settingsLoadPromise;
-
-    const loadVersion = settingsCacheVersion;
-    let loadPromise;
-    loadPromise = chrome.storage.sync.get(STORAGE_KEYS.SETTINGS)
-      .then((result) => {
-        const loadedSettings = {
-          ...DEFAULT_SETTINGS,
-          ...(result[STORAGE_KEYS.SETTINGS] || {}),
-        };
-        if (loadVersion === settingsCacheVersion) {
-          settingsCache = loadedSettings;
-        }
-        return settingsCache || loadedSettings;
-      })
-      .catch((err) => {
-        console.warn('[OpenSourceCurrencyConverter] Failed to load settings:', err);
-        const fallbackSettings = { ...DEFAULT_SETTINGS };
-        if (loadVersion === settingsCacheVersion) {
-          settingsCache = fallbackSettings;
-        }
-        return settingsCache || fallbackSettings;
-      })
-      .finally(() => {
-        if (settingsLoadPromise === loadPromise) {
-          settingsLoadPromise = null;
-        }
-      });
-
-    settingsLoadPromise = loadPromise;
-    return loadPromise;
-  }
-
-  function sendMessage(msg) {
+  async function loadSettings() {
+    let stored = null;
     try {
-      chrome.runtime.sendMessage(msg);
-    } catch {
-      // Extension context may be invalidated after update/reload
+      stored = (await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS];
+    } catch (err) {
+      console.warn('[OpenSourceCurrencyConverter] Failed to load settings:', err);
     }
+    settings ||= { ...DEFAULT_SETTINGS, ...stored }; // a change that came in meanwhile is newer
+    await updateScanner();
   }
-
-  // --- Page Scanner Integration ---
 
   /**
-   * Initialize the page scanner.
-   * Loads rates only when Hybrid scanning is active for this site.
+   * The stored rates. When they are too old, the service worker fetches new ones, and
+   * those arrive as a storage change. The page does not wait for them.
    */
-  async function initPageScanner() {
-    const settings = await getSettings();
-    await applyPageScannerSettings(settings);
+  async function loadRates() {
+    const stored = await chrome.storage.local.get([STORAGE_KEYS.RATES, STORAGE_KEYS.RATES_TIMESTAMP]);
+    const rates = stored[STORAGE_KEYS.RATES];
+    if (rates && !isRateStale(stored[STORAGE_KEYS.RATES_TIMESTAMP])) return rates;
+    const answer = chrome.runtime.sendMessage({ type: 'get-rates' });
+    if (!rates) return (await answer)?.rates || null;
+    answer.catch(() => {}); // the old rates will do
+    return rates;
   }
 
-  async function applyPageScannerSettings(settings) {
-    const updateVersion = ++scannerUpdateVersion;
-    const needsRates = shouldLoadPageScannerRates(settings, siteHostname);
-
-    if (needsRates && !scannerRates) {
-      try {
-        const response = await chrome.runtime.sendMessage({ type: 'get-rates' });
-        if (response?.rates) {
-          scannerRates = response.rates;
-        }
-      } catch (err) {
-        console.warn('[OpenSourceCurrencyConverter] Failed to load scanner rates:', err);
-      }
-    }
-
-    if (updateVersion !== scannerUpdateVersion) return;
-    if (needsRates && !scannerRates) return;
-
-    const ratesForSettings = needsRates ? scannerRates : null;
-    if (!scannerInitialized) {
-      PageScanner.init(settings, ratesForSettings);
-      scannerInitialized = true;
-      return;
-    }
-    PageScanner.updateSettings(settings, ratesForSettings);
+  function getRates() {
+    ratesPromise ||= loadRates()
+      .catch((err) => {
+        console.warn('[OpenSourceCurrencyConverter] Failed to load rates:', err);
+        return null;
+      })
+      .then((rates) => {
+        if (!rates) ratesPromise = null; // try again next time
+        return rates;
+      });
+    return ratesPromise;
   }
 
-  // Initialize scanner on page load
-  initPageScanner();
+  async function updateScanner() {
+    const current = settings;
+    const rates = shouldLoadPageScannerRates(current, siteHostname) ? await getRates() : null;
+    if (settings === current) PageScanner.update(current, rates);
+  }
 
-  // Re-initialize scanner when settings change
-  chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'sync' && changes[STORAGE_KEYS.SETTINGS]) {
-      const newSettings = {
-        ...DEFAULT_SETTINGS,
-        ...(changes[STORAGE_KEYS.SETTINGS].newValue || {}),
-      };
-      settingsCache = newSettings;
-      settingsCacheVersion++;
-      settingsLoadPromise = null;
-
-      // Check if current site status changed
-      const oldDisabled = isSiteDisabled({ ...DEFAULT_SETTINGS, ...(changes[STORAGE_KEYS.SETTINGS].oldValue || {}) });
-      const newDisabled = isSiteDisabled(newSettings);
-
-      if (newDisabled !== oldDisabled) {
-        if (newDisabled) {
-          // Site just got disabled
-          CurrencyTooltip.remove();
-          // PageScanner doesn't have a public 'stop' method yet, but it checks settings internally
-        }
-      }
-
-      // Update theme for tooltip (and apply to any visible tooltip immediately)
-      if (newSettings.theme) {
-        const oldTheme = currentTheme;
-        currentTheme = newSettings.theme;
-
-        // Update existing tooltip theme class if visible
-        const tooltip = document.getElementById('currency-converter-tooltip');
-        if (tooltip && oldTheme !== currentTheme) {
-          const resolvedOld = oldTheme === 'system'
-            ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-            : oldTheme;
-          const resolvedNew = currentTheme === 'system'
-            ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-            : currentTheme;
-          tooltip.classList.remove(`cc-theme-${resolvedOld}`);
-          tooltip.classList.add(`cc-theme-${resolvedNew}`);
-        }
-      }
-
-      await applyPageScannerSettings(newSettings);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    const newSettings = area === 'sync' && changes[STORAGE_KEYS.SETTINGS];
+    const newRates = area === 'local' && changes[STORAGE_KEYS.RATES]?.newValue;
+    if (newSettings) {
+      settings = { ...DEFAULT_SETTINGS, ...newSettings.newValue };
+      if (isEnabledHere()) CurrencyTooltip.setTheme(settings.theme);
+      else CurrencyTooltip.remove();
     }
+    if (newRates) ratesPromise = Promise.resolve(newRates);
+    if (settings && (newSettings || newRates)) updateScanner();
   });
 
-  function isSiteDisabled(settings) {
-    if (!settings.disabledDomains) return false;
-    return settings.disabledDomains.includes(siteHostname);
+  // ---------------------------------------------------------------------------
+  // The tooltip for a selection
+  // ---------------------------------------------------------------------------
+
+  function isEnabledHere() {
+    return !!settings?.extensionEnabled && !settings.disabledDomains?.includes(siteHostname);
   }
+
+  function onSelectionChange() {
+    CurrencyTooltip.remove();
+    clearTimeout(selectionTimer);
+    selectionTimer = null;
+    if (!isEnabledHere() || window.getSelection()?.isCollapsed) return;
+    selectionTimer = setTimeout(convertSelection, TIMING.DEBOUNCE_MS);
+  }
+
+  /**
+   * The selected text, or null when it is too long for a price. The parts of a
+   * split price ("$" | "40" | raised "99") are put together the way the page shows them.
+   */
+  function readSelection(range) {
+    const nodes = [];
+    const texts = [];
+    let length = 0;
+    const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+    walker.currentNode = range.startContainer;
+    for (let node = walker.currentNode; node; node = walker.nextNode()) {
+      if (node.nodeType !== Node.TEXT_NODE || range.comparePoint(node, node.length) < 0) continue;
+      if (range.comparePoint(node, 0) > 0) break;
+      const from = node === range.startContainer ? range.startOffset : 0;
+      const to = node === range.endContainer ? range.endOffset : node.length;
+      const text = node.nodeValue.slice(from, to).trim();
+      if (!text || !node.parentElement?.checkVisibility()) continue;
+      length += text.length;
+      if (length > LIMITS.MAX_SELECTION_LENGTH) return null;
+      nodes.push(node);
+      texts.push(text);
+    }
+    return SplitPrice.join(texts, index => SplitPrice.isRaised(nodes[index], nodes[index - 1])).text;
+  }
+
+  async function convertSelection() {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !isEnabledHere()) return;
+    const text = readSelection(selection.getRangeAt(0));
+    if (!text || !/\d/.test(text)) return;
+
+    const page = PageContext.fromDocument(document, window.location);
+    const detection = CurrencyDetector.detectCurrency(text, settings.numberFormat, { page });
+    const currency = detection && page.resolve(detection);
+    if (!detection || currency === null) return; // null: money without a rate
+
+    const request = selectionTimer;
+    const rates = await getRates();
+    if (!rates || request !== selectionTimer) return; // the selection changed meanwhile
+    const from = currency || chooseDetectedCurrency(detection, settings);
+    const choices = [...new Set([...detection.currencies, from])];
+    if (from !== settings.targetCurrency) showConversion(detection, from, choices, rates);
+  }
+
+  function showConversion(detection, from, choices, rates) {
+    const convertedAmount = convertAmount(detection.amount, from, settings.targetCurrency, rates);
+    if (convertedAmount === null) return;
+    CurrencyTooltip.show({
+      originalAmount: detection.amount,
+      originalCurrency: from,
+      possibleCurrencies: choices,
+      convertedAmount,
+      targetCurrency: settings.targetCurrency,
+      outputFormat: settings.outputFormat,
+      disableAnimations: settings.disableAnimations,
+      negativeStyle: detection.negativeStyle,
+      compact: detection.compact,
+    }, settings.theme, currency => showConversion(detection, currency, choices, rates));
+  }
+
+  document.addEventListener('selectionchange', onSelectionChange);
+  window.addEventListener('pagehide', () => {
+    clearTimeout(selectionTimer);
+    CurrencyTooltip.remove();
+  });
+  loadSettings();
 })();

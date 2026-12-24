@@ -8,79 +8,6 @@
 
 /* eslint-disable no-var */
 
-var CURRENCY_SYMBOLS = {
-  '$': ['USD', 'AUD', 'CAD', 'NZD', 'SGD', 'HKD'],
-  'US$': ['USD'],
-  'A$': ['AUD'],
-  'C$': ['CAD'],
-  'CA$': ['CAD'],
-  'NZ$': ['NZD'],
-  'S$': ['SGD'],
-  'HK$': ['HKD'],
-  '€': ['EUR'],
-  '£': ['GBP'],
-  '¥': ['JPY', 'CNY'],
-  '₹': ['INR'],
-  '₩': ['KRW'],
-  'kr': ['SEK', 'NOK', 'DKK', 'ISK'],
-  'Fr': ['CHF'],
-  'zł': ['PLN'],
-  'Ft': ['HUF'],
-  'Kč': ['CZK'],
-  'lei': ['RON'],
-  '₺': ['TRY'],
-  'R$': ['BRL'],
-  'R': ['ZAR'],
-  '₱': ['PHP'],
-  '฿': ['THB'],
-  'RM': ['MYR'],
-  'Rp': ['IDR'],
-  '₪': ['ILS'],
-  'Mex$': ['MXN'],
-};
-
-var CURRENCY_KEYWORDS = {
-  // MAJOR CURRENCIES
-  'USD': ['dollar', 'dollars', 'buck', 'bucks', 'greenback', 'greenbacks', 'us dollar', 'us dollars', 'usd'],
-  'EUR': ['euro', 'euros', 'eur'],
-  'JPY': ['yen', 'yens', 'jpy'],
-  'GBP': ['pound', 'pounds', 'quid', 'sterling', 'pound sterling', 'gbp'],
-  'CHF': ['franc', 'francs', 'swiss franc', 'swiss francs', 'sfr', 'chf'],
-  'CNY': ['yuan', 'yuans', 'renminbi', 'rmb', 'kuai', 'cny'],
-  'INR': ['rupee', 'rupees', 'inr'],
-
-  // DOLLAR VARIANTS
-  'AUD': ['australian dollar', 'australian dollars', 'aussie dollar', 'aussie dollars', 'aud'],
-  'CAD': ['canadian dollar', 'canadian dollars', 'loonie', 'loonies', 'toonie', 'toonies', 'cad'],
-  'NZD': ['new zealand dollar', 'new zealand dollars', 'kiwi', 'kiwis', 'nzd'],
-  'SGD': ['singapore dollar', 'singapore dollars', 'sgd'],
-  'HKD': ['hong kong dollar', 'hong kong dollars', 'hkd'],
-
-  // EUROPEAN / NORDIC
-  'SEK': ['swedish krona', 'sek'], // 'krona' handled by generic lookup if needed, but specific here for full names
-  'NOK': ['norwegian krone', 'nok'],
-  'DKK': ['danish krone', 'dkk'],
-  'ISK': ['icelandic krona', 'icelandic kronur', 'isk'],
-  'CZK': ['koruna', 'korunas', 'czech koruna', 'czk'],
-  'HUF': ['forint', 'forints', 'huf'],
-  'PLN': ['zloty', 'zlotys', 'pln'],
-  'RON': ['leu', 'lei', 'romanian leu', 'ron'],
-  'BGN': ['lev', 'leva', 'bulgarian lev', 'bgn'],
-  'HRK': ['kuna', 'kunas', 'croatian kuna', 'hrk'],
-
-  // OTHERS
-  'TRY': ['lira', 'liras', 'turkish lira', 'try'],
-  'BRL': ['real', 'reais', 'brazilian real', 'brl'],
-  'MXN': ['mexican peso', 'mexican pesos', 'mxn'],
-  'PHP': ['philippine peso', 'philippine pesos', 'php'],
-  'IDR': ['rupiah', 'rupiahs', 'indonesian rupiah', 'idr'],
-  'ILS': ['shekel', 'shekels', 'israeli shekel', 'ils'],
-  'KRW': ['won', 'wons', 'south korean won', 'krw'],
-  'MYR': ['ringgit', 'ringgits', 'malaysian ringgit', 'myr'],
-  'THB': ['baht', 'bahts', 'thai baht', 'thb'],
-  'ZAR': ['rand', 'rands', 'south african rand', 'zar'],
-};
-
 var CURRENCY_NAMES = {
   EUR: 'Euro',
   USD: 'US dollar',
@@ -169,9 +96,8 @@ var CURRENCY_CODE_TO_SYMBOL = {
   SGD: 'S$',
   HKD: 'HK$',
   BGN: 'лв',
-  HRK: 'kn'
+  HRK: 'kn',
 };
-
 
 var ECB_CURRENCIES = Object.keys(CURRENCY_NAMES);
 
@@ -184,37 +110,98 @@ function resolveOutputLocale(outputFormat, browserLocale) {
   return browserLocale;
 }
 
+// The euro replaced these for good, so the ECB no longer lists them. Old prices still convert.
+var FIXED_RATES = { EUR: 1, BGN: 1.95583, HRK: 7.5345 };
+
+/** How much of a currency one euro is worth. Undefined when the ECB has no rate for it. */
+function rateOf(currency, rates) {
+  return FIXED_RATES[currency] || rates?.[currency];
+}
+
+/**
+ * Every pair goes through the euro.
+ * @returns {number|null} null when a rate is missing
+ */
+function convertAmount(amount, from, to, rates) {
+  const fromRate = rateOf(from, rates);
+  const toRate = rateOf(to, rates);
+  return fromRate && toRate && Number.isFinite(amount) ? (amount / fromRate) * toRate : null;
+}
+
+var RATES_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+/** @param {string|null} timestamp - when the rates were fetched */
+function isRateStale(timestamp) {
+  return !timestamp || Date.now() - new Date(timestamp).getTime() > RATES_MAX_AGE_MS;
+}
+
+// Creating a formatter takes far longer than using it, and a page can hold thousands of prices.
+var numberFormatters = new Map();
+
+function formatNumber(value, locale, options) {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = numberFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options);
+    numberFormatters.set(key, formatter);
+  }
+  return formatter.format(value);
+}
+
 function formatCurrencyAmount(amount, currencyCode, outputFormat = 'smart', browserLocale) {
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return String(amount);
 
+  const locale = resolveOutputLocale(outputFormat, browserLocale);
   const digits = ZERO_DECIMAL_CURRENCIES.includes(currencyCode) ? 0 : 2;
-  const locale = resolveOutputLocale(outputFormat, browserLocale);
-  return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(amount);
+  // "$0.002 per request" must not turn into "0 €" or "1 Ft".
+  const size = Math.abs(amount);
+  if (size > 0 && size < (digits ? 0.1 : 10)) return formatNumber(amount, locale, { maximumSignificantDigits: 2 });
+  return formatNumber(amount, locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+var SCALE_LETTERS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e4, 'K']];
+var SCALE_WORDS = [
+  [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']],
+  [[1e12, 'billió'], [1e9, 'milliárd'], [1e6, 'millió']],
+];
+
+/** The short forms an amount may take, from the largest: "$80K" can become "26.18M", "5 million" "1.64 billion". */
+function scalesFor({ label, multiplier, text = '' }) {
+  if (!label) return [];
+  if (!text || /^(?:k|m|b|t|mm|mn|bn|tn)$/i.test(text)) return SCALE_LETTERS;
+  const words = SCALE_WORDS.find(scales => scales.some(([, word]) => word === text.toLowerCase()));
+  if (!words) return multiplier >= 1e6 ? [[multiplier, text]] : []; // "5 Mrd." keeps the word of the page
+  const isCapitalized = text[0] !== text[0].toLowerCase();
+  return words.map(([value, word]) => [value, isCapitalized ? word[0].toUpperCase() + word.slice(1) : word]);
+}
+
+/** Format an amount that was written in a short form. Without one that fits, the whole amount is shown. */
 function formatCompactCurrencyAmount(amount, currencyCode, compact, outputFormat = 'smart', browserLocale) {
-  if (!compact?.multiplier || !compact.label) {
-    return formatCurrencyAmount(amount, currencyCode, outputFormat, browserLocale);
-  }
+  const scales = compact ? scalesFor(compact) : [];
+  const scale = scales.find(([value]) => Math.abs(amount) >= value);
+  if (!scale) return formatCurrencyAmount(amount, currencyCode, outputFormat, browserLocale);
 
-  const locale = resolveOutputLocale(outputFormat, browserLocale);
-  const scaledAmount = amount / compact.multiplier;
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(scaledAmount);
-  return `${formatted}${compact.label}`;
+  const [value, name] = scale;
+  const isWord = scales !== SCALE_LETTERS;
+  const number = formatNumber(amount / value, resolveOutputLocale(outputFormat, browserLocale), {
+    maximumFractionDigits: isWord && Math.abs(amount / value) >= 100 ? 0 : 2,
+  });
+  return isWord ? `${number}\u00a0${name}` : `${number}${name}`;
 }
 
+/** A converted price as it stands on the page: "3,273 Ft". The space never breaks the line. */
+function formatConvertedPrice(amount, currencyCode, { outputFormat, compact, negativeStyle } = {}) {
+  const inParentheses = negativeStyle === 'parentheses';
+  const value = inParentheses ? Math.abs(amount) : amount;
+  const symbol = CURRENCY_CODE_TO_SYMBOL[currencyCode] || currencyCode;
+  const label = `${formatCompactCurrencyAmount(value, currencyCode, compact, outputFormat)}\u00a0${symbol}`;
+  return inParentheses ? `(${label})` : label;
+}
 
 var TIMING = {
   DEBOUNCE_MS: 300,
   TOOLTIP_CLOSE_DELAY_MS: 50,
   COPY_DISPLAY_MS: 1500,
-  FADE_OUT_MS: 200,
   VALUE_TRANSITION_MS: 300,
   STATUS_DISPLAY_MS: 1500,
   STATUS_FADE_MS: 300,
@@ -234,15 +221,13 @@ var DEFAULT_SETTINGS = {
   defaultDollarCurrency: 'USD', // Default for generic '$'
   defaultYenCurrency: 'JPY', // Default for generic '¥'
   defaultKrCurrency: 'SEK', // Default for generic 'kr'
-  defaultFrCurrency: 'CHF', // Default for generic 'Fr'
   numberFormat: 'auto', // 'auto', 'us', 'eu'
   outputFormat: 'smart', // 'smart' follows browser locale; 'us' and 'eu' are explicit
   extensionEnabled: true, // Master toggle
   conversionMode: 'auto', // 'auto' (wholescan) or 'interactive' (tooltip)
-  autoReplaceLimit: 2000, // Max replacements per page to prevent freezing
   theme: 'system', // 'system', 'light', 'dark'
   disabledDomains: [], // List of domains where extension is disabled
-  disableAnimations: false // Show extension UI changes immediately
+  disableAnimations: false // Show the popup and the tooltip without motion
 };
 
 function getSiteHostname(locationValue) {
@@ -265,40 +250,17 @@ function shouldLoadPageScannerRates(settings, hostname) {
   return !settings.disabledDomains?.includes(hostname);
 }
 
-var DOLLAR_TOKENS = new Set([
-  '$',
-  'dollar',
-  'dollars',
-  'buck',
-  'bucks',
-  'greenback',
-  'greenbacks',
-  'us dollar',
-  'us dollars',
-]);
-
-function getPreferredCurrencyForDetectionSymbol(symbol, settings) {
-  if (!symbol || !settings) return null;
-
-  const lower = symbol.toLowerCase();
-  if (DOLLAR_TOKENS.has(lower)) return settings.defaultDollarCurrency;
-  if (symbol === '¥') return settings.defaultYenCurrency;
-  if (lower === 'kr') return settings.defaultKrCurrency;
-  if (lower === 'fr') return settings.defaultFrCurrency;
-  return null;
-}
-
+/** The currency that a mark stands for when the page does not say: "$", "¥" and "kr" follow the settings. */
 function chooseDetectedCurrency(detection, settings) {
-  if (!detection || !Array.isArray(detection.currencies) || detection.currencies.length === 0) {
-    return null;
-  }
+  const currencies = detection?.currencies;
+  if (!Array.isArray(currencies) || currencies.length === 0) return null;
 
-  const preferred = getPreferredCurrencyForDetectionSymbol(detection.symbol, settings);
-  if (preferred && detection.currencies.includes(preferred)) {
-    return preferred;
-  }
-
-  return detection.currencies[0];
+  const preferred = [
+    settings?.defaultDollarCurrency,
+    settings?.defaultYenCurrency,
+    settings?.defaultKrCurrency,
+  ];
+  return preferred.find(currency => currencies.includes(currency)) || currencies[0];
 }
 
 var STORAGE_KEYS = {

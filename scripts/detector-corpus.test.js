@@ -1,18 +1,39 @@
 /* eslint-disable no-console */
 const assert = require('assert');
-const fs = require('fs');
-const vm = require('vm');
+const { DETECTOR, load, plain } = require('./load.js');
+const examples = require('./detector-examples.js');
 
-function loadRuntime() {
-  const source = [
-    fs.readFileSync('src/shared/constants.js', 'utf8'),
-    fs.readFileSync('src/content/currency-detector.js', 'utf8'),
-  ].join('\n');
+const SHARED_MARKS = {
+  'USD/AUD/CAD/NZD/SGD/HKD': '$',
+  'JPY/CNY': '¥',
+  'SEK/NOK/DKK/ISK': 'kr',
+};
 
-  const context = { console };
-  vm.createContext(context);
-  vm.runInContext(source, context);
-  return context;
+/** "It costs $5." => ['It costs [$5].', '5 $'], the way the examples are written. */
+function describe(text, detections) {
+  let marked = '';
+  let position = 0;
+  for (const { start, end, original } of detections) {
+    assert.strictEqual(text.slice(start, end), original);
+    marked += `${text.slice(position, start)}[${original}]`;
+    position = end;
+  }
+  const worth = detections.map(({ amount, currencies }) => {
+    const names = currencies.join('/');
+    return `${amount} ${SHARED_MARKS[names] || names}`;
+  });
+  return [marked + text.slice(position), worth.join(', ')];
+}
+
+/** Report every example that is read in another way, not only the first one. */
+function checkExamples(detector, { prices = [], notPrices = [] }, page = null) {
+  const read = text => describe(text, detector.detectAll(text, { page }));
+  const wrong = [
+    ...prices.map(example => [example, read(example[0].replace(/[[\]]/g, ''))]),
+    ...notPrices.map(text => [[text, ''], read(text)]),
+  ].filter(([wanted, found]) => wanted.join(' => ') !== found.join(' => '));
+  assert.deepStrictEqual(wrong.map(([, found]) => found), wrong.map(([wanted]) => wanted));
+  return prices.length + notPrices.length;
 }
 
 function detectAll(detector, text, numberFormat = 'auto', maxLength = 400, cap = 25) {
@@ -32,7 +53,7 @@ function detectAll(detector, text, numberFormat = 'auto', maxLength = 400, cap =
 }
 
 function run() {
-  const runtime = loadRuntime();
+  const runtime = load(DETECTOR);
   const detector = runtime.CurrencyDetector;
 
   // Positive / expected detections
@@ -153,7 +174,6 @@ function run() {
     defaultDollarCurrency: 'CAD',
     defaultYenCurrency: 'CNY',
     defaultKrCurrency: 'NOK',
-    defaultFrCurrency: 'CHF',
   };
 
   assert.strictEqual(
@@ -173,7 +193,28 @@ function run() {
     'CHF'
   );
 
-  console.log('detector-corpus: all tests passed');
+  // A mark on its own, for prices that a page splits over several elements.
+  for (const text of ['Ft', 'Ft / db', '€', 'zł', 'USD / month', 'kr.']) assert.ok(detector.startsWithMark(text), text);
+  for (const text of ['$$', '$PID', 'Krypton', 'R5', '₴', 'months', '%']) assert.ok(!detector.startsWithMark(text), text);
+  for (const text of ['From $', '€', 'Total EUR', 'US $', 'Rs.']) assert.ok(detector.endsWithMark(text), text);
+  for (const text of ['$$', 'Total', 'NT$', 'brands', 'Mo-Fr']) assert.ok(!detector.endsWithMark(text), text);
+  for (const text of ['trillion', 'million (2025)', 'Mrd.', 'millió']) assert.ok(detector.startsWithMultiplier(text), text);
+  for (const text of ['mm', 'M', 'mil', 'thousand', 'millimetres', 'Ft']) assert.ok(!detector.startsWithMultiplier(text), text);
+  assert.deepStrictEqual(['CAD', 'RMB', 'ABC', 'cad'].map(detector.readCode), ['CAD', 'CNY', null, null]);
+
+  // Marks that need proof are reported only when asked for.
+  assert.strictEqual(detector.detectAll('20 pounds').length, 0);
+  assert.deepStrictEqual(plain(detector.detectAll('20 pounds', { loose: true })).map(({ sure }) => sure), [false]);
+  // A selection that is little more than the price itself is proof enough.
+  assert.strictEqual(detector.detectCurrency('20 pounds').amount, 20);
+  assert.strictEqual(detector.detectCurrency('He carried 20 pounds up the hill'), null);
+
+  let count = checkExamples(detector, examples);
+  for (const { page, ...expected } of examples.onPages) {
+    count += checkExamples(detector, expected, runtime.PageContext.create(page));
+  }
+
+  console.log(`detector-corpus: all tests passed, ${count} examples`);
 }
 
 run();

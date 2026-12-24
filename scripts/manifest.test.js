@@ -15,6 +15,17 @@ assert.strictEqual(contentScript.all_frames, true);
 assert.strictEqual(contentScript.match_about_blank, true);
 assert.strictEqual(contentScript.match_origin_as_fallback, true);
 
+const manifestFiles = [
+  manifest.background.service_worker,
+  manifest.action.default_popup,
+  ...contentScript.css,
+  ...contentScript.js,
+];
+for (const file of manifestFiles) assert.ok(fs.existsSync(file), `${file} must exist`);
+for (const file of fs.readdirSync('src/content')) {
+  assert.ok(manifestFiles.includes(`src/content/${file}`), `${file} must be in the manifest`);
+}
+
 for (const [iconPath, expectedSize] of Object.entries({
   'icons/icon16.png': 16,
   'icons/icon48.png': 48,
@@ -68,6 +79,6 @@ assert.ok(readme.includes('## Releases'));
 assert.ok(readme.includes('[CHANGELOG.md](CHANGELOG.md)'));
 assert.ok(readme.includes('## License'));
 assert.ok(readme.includes('[MIT License](LICENSE)'));
-assert.ok(privacy.includes('**Last updated: July 25, 2026**'));
+assert.ok(privacy.includes('**Last updated: December 24, 2026**'));
 
 console.log('manifest: all tests passed');

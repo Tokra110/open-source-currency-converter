@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Selecting a price</title>
+</head>
+<body>
+<p id="dollar">It costs $10.00 today</p>
+<p id="split"><span>$</span><span>40</span><sup>99</sup></p>
+<p id="none">No price here in 2024</p>
+<p id="canadian">CA$20</p>
+<p id="pounds">He paid 20 pounds</p>
+<p id="long"></p>
+<input id="input" value="$33.00">
+
+<script src="helpers.js"></script>
+<!-- content scripts -->
+<script>
+  const element = id => document.getElementById(id);
+  const tooltip = () => element('currency-converter-tooltip');
+  const shown = () => tooltip() && ['.cc-original-value', '.cc-value'].map(part => textOf(tooltip().querySelector(part)));
+  const pills = () => [...tooltip().querySelectorAll('.cc-currency-pill')];
+
+  /** Select a text the way a reader does and wait for the tooltip. */
+  async function select(id) {
+    const range = document.createRange();
+    range.selectNodeContents(element(id));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    await wait(TIMING.DEBOUNCE_MS + 150);
+    return shown();
+  }
+
+  report(async () => {
+    await wait(100);
+    check('the settings are read once, the rates not yet', calls, { sync: 1, local: 0, messages: [] });
+
+    check('a price in a sentence', await select('dollar'), ['10.00 USD', '3,273 HUF']);
+    check('the stored rates are enough', calls, { sync: 1, local: 1, messages: [] });
+    const [box, text] = [tooltip(), element('dollar')].map(item => item.getBoundingClientRect());
+    check('the tooltip is next to the text', Math.min(Math.abs(box.top - text.bottom), Math.abs(box.bottom - text.top)) < 60, true);
+
+    pills().find(pill => pill.textContent === 'CAD').click();
+    await wait(50);
+    check('another kind of dollar', shown(), ['10.00 CAD', '2,250 HUF']);
+    check('the choice is marked', pills().filter(pill => pill.classList.contains('active')).map(textOf), ['CAD']);
+    changeSettings({ theme: 'dark' });
+    check('another theme', tooltip().classList.contains('cc-theme-dark') && !tooltip().classList.contains('cc-theme-light'), true);
+
+    getSelection().removeAllRanges();
+    await wait(50);
+    check('closes with the selection', shown(), null);
+    check('a price in several elements', await select('split'), ['40.99 USD', '13,415 HUF']);
+    check('a dollar that is clear', [await select('canadian'), pills().length], [['20.00 CAD', '4,500 HUF'], 0]);
+    check('no price', await select('none'), null);
+    element('long').textContent = `$10 ${'word '.repeat(100)}`;
+    check('a long text', await select('long'), null);
+    getSelection().removeAllRanges();
+    element('input').select();
+    await wait(TIMING.DEBOUNCE_MS + 150);
+    check('a field', shown(), null);
+
+    changeSettings({ conversionMode: 'auto' });
+    await waitFor(() => /Ft/.test(textOf(element('split'))));
+    check('Hybrid mode converts the page', textOf(element('split')), '13,415 Ft');
+    check('a converted price needs no tooltip', await select('split'), null);
+    check('Hybrid mode leaves an unclear price alone', textOf(element('pounds')), 'He paid 20 pounds');
+    check('and converts it when it is selected', await select('pounds'), ['20.00 GBP', '8,471 HUF']);
+
+    changeSettings({ disabledDomains: [location.hostname] });
+    check('a disabled site gets its prices back', textOf(element('split')), '$4099');
+    check('no tooltip on a disabled site', await select('dollar'), null);
+    changeSettings({ disabledDomains: [], extensionEnabled: false });
+    check('no tooltip when switched off', await select('dollar'), null);
+    check('nothing asked of the service worker', calls, { sync: 1, local: 1, messages: [] });
+  });
+</script>
+</body>
+</html>

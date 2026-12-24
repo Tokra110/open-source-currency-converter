@@ -9,6 +9,8 @@ var CurrencyTooltip = (() => {
   let state = {
     element: null,
     data: null,
+    theme: null,
+    onCurrencyChange: null,
     formattedAmount: null,
     closeHandler: null,
     keyHandler: null,
@@ -158,38 +160,7 @@ var CurrencyTooltip = (() => {
       if (pill.classList.contains('active')) return;
       e.stopPropagation();
 
-      const newCurrency = pill.dataset.currency;
-      const currentData = state.data;
-      if (!currentData) return;
-
-      try {
-        chrome.runtime.sendMessage({
-          type: 'recalculate-conversion',
-          data: {
-            amount: currentData.originalAmount,
-            fromCurrency: newCurrency,
-            targetCurrency: currentData.targetCurrency,
-            outputFormat: currentData.outputFormat,
-            disableAnimations: currentData.disableAnimations,
-            negativeStyle: currentData.negativeStyle,
-            compact: currentData.compact,
-            originalSymbol: currentData.originalSymbol,
-            possibleCurrencies: currentData.possibleCurrencies,
-          }
-        });
-      } catch {
-        // Extension context may be invalidated
-      }
-
-      tooltip.querySelectorAll('.cc-currency-pill').forEach(p => {
-        p.classList.remove('active');
-        p.setAttribute('aria-pressed', 'false');
-      });
-      pill.classList.add('active');
-      pill.setAttribute('aria-pressed', 'true');
-
-      const valueEl = tooltip.querySelector('.cc-value');
-      if (valueEl) valueEl.style.opacity = '0.5';
+      state.onCurrencyChange?.(pill.dataset.currency);
     });
 
     tooltip.addEventListener('mousedown', (e) => {
@@ -209,8 +180,13 @@ var CurrencyTooltip = (() => {
 
   /**
    * Create and display the tooltip for a new conversion.
+   * @param {object} data
+   * @param {string} theme
+   * @param {(currency: string) => void} onCurrencyChange - called when the user picks another currency for the mark
    */
-  function show(data, theme) {
+  function show(data, theme, onCurrencyChange) {
+    state.theme = theme;
+    state.onCurrencyChange = onCurrencyChange;
     if (state.element) {
       update(data);
       return;
@@ -388,6 +364,14 @@ var CurrencyTooltip = (() => {
     newValueEl.classList.add('cc-value-active');
   }
 
+  /** Follow a change of the theme setting while the tooltip is open. */
+  function setTheme(theme) {
+    if (!state.element) return;
+    state.element.classList.remove(`cc-theme-${resolveTheme(state.theme)}`);
+    state.element.classList.add(`cc-theme-${resolveTheme(theme)}`);
+    state.theme = theme;
+  }
+
   /**
    * Remove the tooltip and clean up all associated state.
    */
@@ -398,6 +382,7 @@ var CurrencyTooltip = (() => {
     }
     state.element = null;
     state.data = null;
+    state.onCurrencyChange = null;
     state.formattedAmount = null;
   }
 
@@ -408,5 +393,5 @@ var CurrencyTooltip = (() => {
     return !!state.element;
   }
 
-  return { show, update, remove, isVisible, copyValue, shouldAnimate };
+  return { show, update, setTheme, remove, isVisible, copyValue, shouldAnimate };
 })();

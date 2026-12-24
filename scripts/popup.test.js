@@ -36,7 +36,6 @@ assert.strictEqual(multipleSearch.selectedCode, '');
 assert.strictEqual(multipleSearch.autoSelectedCode, null);
 
 const popupSource = fs.readFileSync('src/popup/popup.html', 'utf8');
-const contentSource = fs.readFileSync('src/content/content.js', 'utf8');
 
 assert.ok(popupSource.includes('<span class="mode-title">Hybrid</span>'));
 assert.ok(popupSource.includes('<span class="mode-desc">Scan + selection tooltips</span>'));
@@ -141,12 +140,5 @@ assert.ok(!popupScript.includes("getElementById('defaultFrCurrency')"));
 assert.ok(popupSource.includes('class="settings-gear"'));
 assert.ok(popupCss.includes('.settings-gear {'));
 assert.ok(popupCss.includes('.popup-panel {'));
-
-assert.ok(contentSource.includes('if (!settings.extensionEnabled) {'));
-assert.ok(contentSource.includes('if (isSiteDisabled(settings)) {'));
-assert.ok(
-  !contentSource.includes("settings.conversionMode !== 'interactive'"),
-  'selection tooltips must also work in Hybrid mode',
-);
 
 console.log('popup: all tests passed');
