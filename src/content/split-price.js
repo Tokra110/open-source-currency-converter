@@ -15,7 +15,7 @@ var SplitPrice = (() => {
   /** What stands between the texts so far and the next one? Nothing when the next one continues the number. */
   function glue(joined, last, next, isRaised) {
     if (/\d$/.test(joined)) {
-      if (/^[.,](?:\d{1,3}(?!\d)|[-–—]{1,2}(?!\d)|$)/.test(next)) return ''; // 40 | .99, 1 | ,299, 129 | ,-
+      if (/^(?:[.,](?:\d{1,3}(?!\d)|$)|[.,:][-–—]{1,2}(?!\d))/.test(next)) return ''; // 40 | .99, 1 | ,299, 129 | ,-
       if (/^€\d{2}$/.test(next)) return ''; // 29 | €99
       if (/^\d{2}(?!\d)/.test(next) && !/\d[.,]\d{1,2}$/.test(joined) && isRaised()) return '.'; // 40 | raised 99
       if (/^[-–—]{1,2}$/.test(next) && isRaised()) return ','; // 129 | raised -

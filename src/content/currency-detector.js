@@ -595,6 +595,7 @@ var CurrencyDetector = (() => {
     if (side === 'before' && /^\s?[%‰°](?!\s?\d)/.test(after)) return NO; // "₺24.990 %25" is Turkish for 25% off
     if (/^[\\^_{]/.test(after)) return NO; // LaTeX: 10$^\circ$
 
+    if (mark.kind === 'dash') return YES;
     if (mark.kind === 'symbol') return judgeSymbol(candidate, context);
     // The number goes on: "R5-A", "Lei 9610/98", "R 8 x 3". "RM10-RM20" is a range.
     if (side === 'before' && /^(?:[-–][A-ZÀ-Þ]|\/\d|\s?[x×]\s?\d|["″”])/.test(after) &&
@@ -831,6 +832,15 @@ var CurrencyDetector = (() => {
     return number.cents && /^\s+(?:[a-zß-ÿ]{2}|\d)/.test(rest) ? multiplier : null;
   }
 
+  /** The money of the page for a price such as "899,-". */
+  function bareDashMark(text, number, page) {
+    const home = page?.homeCurrency;
+    const separator = text[number.start + number.raw.length];
+    if (!marks.bareDashes.get(separator)?.has(home)) return null;
+    if (separator === '.' && /^\s*\d/.test(text.slice(number.end, number.end + 4))) return null; // 12.- 14. Mai
+    return { kind: 'dash', token: text.slice(number.start + number.raw.length, number.end), currencies: [home], side: 'after', gap: 0 };
+  }
+
   /** Every way to read one number as a price, the best guess first. */
   function readCandidates(text, numbers, index, floor, page) {
     const candidates = [];
@@ -889,6 +899,11 @@ var CurrencyDetector = (() => {
         }
         candidates.push(candidate);
       }
+    }
+
+    const bare = !left && !right && number.dash ? bareDashMark(text, number, page) : null;
+    if (bare && cleanStart(text, number, bare, floor) === 'yes') {
+      candidates.push({ number, mark: bare, side: 'after', multiplier: null, start: number.start, end: number.end });
     }
     return candidates;
   }

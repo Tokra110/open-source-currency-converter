@@ -258,6 +258,19 @@ const onPages = [
     prices: [['[US$ 20]', '20 USD']],
     notPrices: ['$ 219.990'],
   },
+  // A dash instead of cents is enough where people write their prices that way.
+  {
+    page: { hostname: 'butikk.no', language: 'no' },
+    prices: [
+      ['[899,-]', '899 NOK'], ['Frakt [kr 79,-] gratis over [1.449,-]', '79 kr, 1449 NOK'],
+      ['Flat frakt på [79,-] for ordre under [999,-] til Norge', '79 NOK, 999 NOK'],
+    ],
+    notPrices: ['21 m2, - Pris?', '4. - 7. mars 2027'],
+  },
+  { page: { hostname: 'butik.se' }, prices: [['[5 179:-] [4 420:-]', '5179 SEK, 4420 SEK'], ['Fri frakt vid [799:-]*', '799 SEK']] },
+  { page: { hostname: 'winkel.nl' }, prices: [['vanaf [1999,-]', '1999 EUR'], ['[60,-] tot [100,-]', '60 EUR, 100 EUR']] },
+  { page: { hostname: 'boutique.ch' }, prices: [['Total [224.-]', '224 CHF']], notPrices: ['12.- 14. Mai'] },
+  { page: { hostname: 'verein.de' }, prices: [['VVK [22,-] pro Person', '22 EUR']], notPrices: ['15.- 25.05.2026', 'die 2.-Bundesliga'] },
   {
     page: { language: 'en' },
     prices: [['[$1.125] / share', '1.125 $'], ['[$4.008]', '4008 $'], ['[$1,125] / share', '1125 $']],

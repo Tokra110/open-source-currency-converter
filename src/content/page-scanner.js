@@ -363,6 +363,7 @@ var PageScanner = (() => {
     const { endPrice } = previous;
     if (endPrice && CENTS.test(text) && !/[.,]\d{1,2}\D*$/.test(endPrice.original)) return true;
     if (endPrice && !endPrice.compact && CurrencyDetector.startsWithMultiplier(text)) return true;
+    if (/^[,.:][-–—]$/.test(text) && /\d$/.test(previous.text)) return !endPrice; // "899" | ",-"
     if (startPrice) return startPrice.currencies.length > 1 && startPrice.currencies.includes(CurrencyDetector.readCode(previous.text));
     if (STARTS_WITH_NUMBER.test(text)) return !endPrice && CurrencyDetector.endsWithMark(previous.text);
     return ENDS_WITH_NUMBER.test(previous.text) && CurrencyDetector.startsWithMark(text);
@@ -451,7 +452,7 @@ var PageScanner = (() => {
     return first > 0 && /^\d{1,3}$/.test(texts[first - 1]) && /^\d(?:\d{2})?(?!\d)/.test(texts[first]) && isGlued(first - 1, first);
   }
 
-  const WRITTEN_LIKE_MONEY = /\d[.,]\d{2}(?!\d)|\d[.,][-–—]|\d[.,'’ \u00a0\u202f]\d{3}(?!\d)/;
+  const WRITTEN_LIKE_MONEY = /\d[.,]\d{2}(?!\d)|\d[.,:][-–—]|\d[.,'’ \u00a0\u202f]\d{3}(?!\d)/;
 
   /** Texts of different elements only seem to form a price more often than words of one text do. */
   function isSuspiciousSplit({ original, symbol, currencies }, pieces, texts, nodes) {

@@ -11,6 +11,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Prices that a page splits over several elements now convert as one in the common shop layouts, including raised cents, `129,-`, and a code or unit in an element of its own.
 - Ranges such as `$10-20` or `10 to 20 euros`, amounts written with millions or billions in many languages, and currency names with endings are recognized.
+- Prices without any currency mark, such as `899,-` or `899:-`, convert on sites from the countries that write them that way.
 - The country of a site, its language, and the currency a shop states for search engines now tell which dollar, yen, or krone a bare symbol means. The default from the settings applies when the page does not say.
 - Old prices in Bulgarian lev and Croatian kuna convert with their fixed euro rates.
 

@@ -150,6 +150,14 @@ var CurrencyMarks = (() => {
     ['千', 1e3], ['천', 1e3], ['万', 1e4], ['萬', 1e4], ['만', 1e4], ['億', 1e8], ['亿', 1e8], ['억', 1e8],
   ]);
 
+  // "899,-" on a Norwegian page and "899:-" on a Swedish one are prices without any other mark.
+  // Elsewhere "12.-" is mostly a date.
+  const bareDashes = new Map([
+    [',', new Set(['NOK', 'DKK', 'SEK', 'EUR', 'CZK', 'HUF'])],
+    [':', new Set(['SEK'])],
+    ['.', new Set(['CHF'])],
+  ]);
+
   const phrases = new Map();
   function addPhrases(currency, list) {
     for (const phrase of list.split('|')) phrases.set(phrase, mark([currency], 'after'));
@@ -243,7 +251,7 @@ var CurrencyMarks = (() => {
   return {
     symbols, dollarPrefixes, yenPrefixes, spacedDollarPrefixes, foreignDollarPrefixes, foreignDollarCodes,
     abbreviations, codes, codeAliases, codesLikeWords, words, hungarianStems, hungarianEnding,
-    unspaced, unspacedMultipliers, phrases, phraseFirstWords, phraseLastWords,
+    unspaced, unspacedMultipliers, bareDashes, phrases, phraseFirstWords, phraseLastWords,
     multipliers, joinedMultipliers, letterMultipliers, localMultipliers, localMultiplierWords,
   };
 })();
