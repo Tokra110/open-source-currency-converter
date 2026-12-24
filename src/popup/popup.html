@@ -138,6 +138,16 @@
                             </select>
                         </div>
                     </div>
+                    <div class="preference-row">
+                        <div class="preference-copy">
+                            <label for="shortAmounts">Shorten long amounts</label>
+                            <p>283,636 Ft becomes 284k Ft where it is too long. For forint, yen, won, rupiah, and króna.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="shortAmounts">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="settings-group">
@@ -154,6 +164,20 @@
                     </div>
                 </div>
 
+                <div class="settings-group">
+                    <h2>Problems</h2>
+                    <div class="preference-row">
+                        <div class="preference-copy">
+                            <label for="debugMode">Debug mode</label>
+                            <p>Record what happens to the prices of each page, to report a problem.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="debugMode">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+
                 <section class="disabled-sites-section">
                     <h2>Disabled sites</h2>
                     <p id="disabledSitesEmpty" class="empty-state">No sites are disabled.</p>
@@ -162,6 +186,16 @@
                 </section>
             </div>
         </main>
+
+        <!-- Debug mode -->
+        <section id="reportSection" class="report-section" hidden>
+            <label for="reportNote">Report a problem on this page</label>
+            <div class="report-row">
+                <input type="text" id="reportNote" placeholder="What is wrong?" autocomplete="off">
+                <button id="reportBtn" class="report-btn" type="button">Save report</button>
+            </div>
+            <p id="reportHint" class="empty-state">To point at a price, select it on the page first.</p>
+        </section>
 
         <!-- Footer -->
         <footer>

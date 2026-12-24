@@ -63,7 +63,9 @@ for (const id of [
   'defaultKrCurrency',
   'numberFormat',
   'outputFormat',
+  'shortAmounts',
   'disableAnimations',
+  'debugMode',
 ]) {
   assert.ok(settingsPanelMatch[0].includes(`id="${id}"`), `${id} must be in settings`);
 }

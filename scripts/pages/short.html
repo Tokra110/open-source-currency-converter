@@ -1,0 +1,133 @@
+<!doctype html>
+<!--
+  Long amounts in small places. `data-whole` is what stands there with the whole amounts,
+  `data-short` with "Shorten long amounts" switched on. `data-same` when the switch changes nothing.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Long amounts in small places</title>
+  <style>
+    body { font: 16px monospace; } /* every letter is 9 or 10 pixels wide */
+    .tag { width: 100px; overflow: hidden; white-space: nowrap; }
+    .tag.narrow { width: 90px; }
+    .tag.narrower { width: 80px; }
+    .tag.wide { width: 130px; }
+    .row { display: flex; width: 210px; white-space: nowrap; }
+    .row button { flex: none; width: 100px; padding: 0; }
+    .line { width: 200px; }
+    .scroll { width: 150px; overflow-x: auto; }
+    .scroll > div { width: 900px; }
+    .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
+  </style>
+</head>
+<body>
+
+<!-- Much longer than the price was -->
+<li class="case" data-whole="261,818 Ft" data-short="262k Ft"><b>$800</b></li>
+<li class="case" data-whole="32,727 Ft" data-short="32.7k Ft"><b>$100</b></li>
+<li class="case" data-whole="1,308,764 Ft" data-short="1.31M Ft"><b>$3999</b></li>
+<li class="case" data-whole="Buy now for 261,818 Ft" data-short="Buy now for 262k Ft"><button>Buy now for $800</button></li>
+<li class="case" data-whole="261,818 Ft - 326,945 Ft" data-short="262k Ft - 327k Ft"><b>$800 - $999</b></li>
+<li class="case" data-whole="(261,818 Ft)" data-short="(262k Ft)"><b>($800)</b></li>
+<li class="case" data-whole="261,818 Ft" data-short="262k Ft"><span>$</span><span>800</span></li>
+<li class="case" data-whole="261,818 Ft" data-short="262k Ft" hidden><b>$800</b></li>
+
+<!-- As short as it gets, or not longer than before -->
+<li class="case" data-whole="2,945 Ft" data-same><b>$9</b></li>
+<li class="case" data-whole="32,724 Ft" data-same><b>$99.99</b></li>
+<li class="case" data-whole="425,127 Ft" data-same><b>$1,299.00</b></li>
+<li class="case" data-whole="13,415 Ft" data-same><span>$</span><span>40</span><sup>99</sup></li>
+<li class="case" data-whole="26.18M Ft" data-same><b>$80K</b></li>
+<li class="case" data-whole="500 Ft" data-same><b>500 Ft</b></li>
+
+<!-- A sentence has room -->
+<li class="case" data-whole="This laptop costs 261,818 Ft in most of the shops." data-same><p>This laptop costs $800 in most of the shops.</p></li>
+<li class="case" data-whole="This laptop costs 261,818 Ft in most of the shops." data-same><p>This laptop costs <b>$800</b> in most of the shops.</p></li>
+<li class="case" data-whole="This laptop costs 261,818 Ft in most of the shops." data-same data-texts="This laptop costs |$800| in most of the shops."><p></p></li>
+
+<!-- Not much longer, but the place is too small -->
+<li class="case" data-whole="425,127 Ft" data-short="425k Ft"><div class="tag narrow">$1,299.00</div></li>
+<li class="case" data-whole="425,127 Ft" data-same><div class="tag">$1,299.00</div></li>
+<li class="case" data-whole="Now 425,127 Ft" data-short="Now 425k Ft"><div class="tag wide">Now $1,299.00</div></li>
+<li class="case" data-whole="3,268,800 FtAdd" data-short="3.27M FtAdd"><div class="row"><span>$9,988.00</span><button>Add</button></div></li>
+<li class="case" data-whole="425,127 Ft 457,855 Ft" data-short="425k Ft 458k Ft"><div class="line"><b>$1,299.00</b> <s>$1,399.00</s></div></li>
+<li class="case" data-whole="13,415 Ft" data-short="13.4k Ft"><div class="tag narrower"><span>$</span><span>40</span><sup>99</sup></div></li>
+<!-- What was too wide before says nothing. -->
+<li class="case" data-whole="425,127 Ft" data-same><div class="scroll"><div><b>$1,299.00</b></div></div></li>
+<li class="case" data-whole="Price: 425,127 Ft" data-same><span class="hidden">Price: $1,299.00</span></li>
+
+<script src="helpers.js"></script>
+<!-- content scripts -->
+<script>
+  const cases = [...document.querySelectorAll('.case')];
+  for (const item of cases) {
+    if (item.dataset.texts) item.firstChild.append(...item.dataset.texts.split('|'));
+  }
+  const isWhole = item => 'same' in item.dataset;
+  const point = element => element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, composed: true }));
+  const isPainted = () => new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = resolve;
+      port2.postMessage(null);
+    });
+  });
+
+  report(async () => {
+    const before = cases.map(item => ({ text: textOf(item), html: item.innerHTML }));
+    changeSettings({ conversionMode: 'auto' });
+    await waitFor(() => PageScanner.getReplacementCount() > 20);
+    await wait(200);
+    cases.forEach((item, index) => check(`${before[index].text}, whole`, textOf(item), item.dataset.whole));
+    const [narrow] = document.querySelectorAll('.tag');
+    check('a narrow box makes the letters smaller', parseFloat(getComputedStyle(narrow).fontSize) < 16, true);
+
+    changeSettings({ shortAmounts: true });
+    await isPainted();
+    cases.forEach((item, index) => check(`${before[index].text}, short`, textOf(item), isWhole(item) ? item.dataset.whole : item.dataset.short));
+    check('short amounts keep the size of the letters', getComputedStyle(narrow).fontSize, '16px');
+
+    const [first, second] = cases.map(item => item.querySelector('b'));
+    point(first);
+    check('the whole amount on hover', first.title, 'Original: $800 (USD)\nIn full: 261,818\u00a0Ft');
+    point(narrow);
+    check('also in a narrow box', narrow.title, 'Original: $1,299.00 (USD)\nIn full: 425,127\u00a0Ft');
+    const whole = cases.find(item => item.dataset.whole === '2,945 Ft').querySelector('b');
+    point(whole);
+    check('not twice', whole.title, 'Original: $9 (USD)');
+    point(document.body);
+
+    // The site goes on: new amounts and copies.
+    narrow.firstChild.nodeValue = '$1,399.00';
+    second.textContent = '$200';
+    await wait(300);
+    check('a new amount', [textOf(narrow), textOf(second)], ['458k Ft', '65.5k Ft']);
+    const copy = narrow.parentElement.appendChild(narrow.cloneNode(true));
+    await isPainted();
+    check('a copy', textOf(copy), '458k Ft');
+    const added = narrow.parentElement.appendChild(document.createElement('div'));
+    added.className = 'tag narrow';
+    added.textContent = '$1,299.00';
+    const screens = [];
+    for (let frame = 0; frame < 5; frame++) {
+      await isPainted();
+      screens.push(textOf(added));
+    }
+    check('short from the first moment', [...new Set(screens)], ['425k Ft']);
+
+    changeSettings({ targetCurrency: 'EUR' });
+    await isPainted();
+    check('not for euros', [textOf(first), textOf(narrow)], ['727.27 €', '1,271.82 €']);
+
+    changeSettings({ conversionMode: 'interactive' });
+    check('a copy gets the original back too', [textOf(copy), textOf(added)], ['$1,399.00', '$1,299.00']);
+    narrow.firstChild.nodeValue = '$1,299.00';
+    second.textContent = '$100';
+    copy.remove();
+    added.remove();
+    cases.forEach((item, index) => check(`${before[index].text}, put back`, item.innerHTML, before[index].html));
+  });
+</script>
+</body>
+</html>

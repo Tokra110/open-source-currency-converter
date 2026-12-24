@@ -15,6 +15,7 @@ const stored = {
 };
 const calls = { sync: 0, local: 0, messages: [] };
 const storageListeners = [];
+const connectListeners = new Set();
 
 const area = name => ({
   get: async () => {
@@ -28,6 +29,10 @@ window.chrome = {
     sendMessage: async ({ type }) => {
       calls.messages.push(type);
       return { rates: RATES };
+    },
+    onConnect: {
+      addListener: listener => connectListeners.add(listener),
+      removeListener: listener => connectListeners.delete(listener),
     },
   },
   storage: {

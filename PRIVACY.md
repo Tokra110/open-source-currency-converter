@@ -12,6 +12,7 @@ We are committed to user privacy. **We do not collect, store, share, or sell any
 The extension temporarily scans the text of the web pages you visit, together with the address, language, and currency a page states about itself, solely for the purpose of identifying and converting currency amounts.
 *   **Processing:** All processing happens locally on your device.
 *   **Storage:** No website content is stored or transmitted to our servers.
+*   **Debug mode:** This mode is off unless you switch it on. While it is on, the extension keeps a record of the prices on each page you open, only in the memory of that page. If you choose **Save report**, your browser saves the record as a file on your device, together with the address of the page, its texts that contain numbers, and your settings. The extension does not send this file anywhere.
 
 ### 2. User Settings
 We store your preferences (such as your target currency, preferred rate display, and list of disabled websites) using your browser's local storage capabilities (`chrome.storage`).

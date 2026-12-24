@@ -14,12 +14,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const defaultKrCurrency = document.getElementById('defaultKrCurrency');
     const numberFormat = document.getElementById('numberFormat');
     const outputFormat = document.getElementById('outputFormat');
+    const shortAmounts = document.getElementById('shortAmounts');
     const disableAnimations = document.getElementById('disableAnimations');
     const lastSynced = document.getElementById('lastSynced');
     const syncBtn = document.getElementById('syncBtn');
     const msgLog = document.getElementById('msgLog');
     const disabledSitesList = document.getElementById('disabledSitesList');
     const disabledSitesEmpty = document.getElementById('disabledSitesEmpty');
+    const debugMode = document.getElementById('debugMode');
+    const reportSection = document.getElementById('reportSection');
+    const reportNote = document.getElementById('reportNote');
+    const reportBtn = document.getElementById('reportBtn');
+    const reportHint = document.getElementById('reportHint');
 
     // Site Toggle Elements
     const siteToggleContainer = document.getElementById('siteToggleContainer');
@@ -56,8 +62,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     defaultKrCurrency.value = settings.defaultKrCurrency;
     numberFormat.value = settings.numberFormat;
     outputFormat.value = settings.outputFormat;
+    shortAmounts.checked = settings.shortAmounts;
     disableAnimations.checked = settings.disableAnimations;
     applyAnimationsPreference(settings.disableAnimations);
+    debugMode.checked = settings.debugMode;
+    showReportSection(settings.debugMode);
 
     // Load last sync time from local storage (where rates are cached)
     const ratesData = await chrome.storage.local.get(STORAGE_KEYS.RATES_TIMESTAMP);
@@ -110,6 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     defaultKrCurrency.addEventListener('change', (e) => saveSetting('defaultKrCurrency', e.target.value));
     numberFormat.addEventListener('change', (e) => saveSetting('numberFormat', e.target.value));
     outputFormat.addEventListener('change', (e) => saveSetting('outputFormat', e.target.value));
+    shortAmounts.addEventListener('change', () => saveSetting('shortAmounts', shortAmounts.checked));
     disableAnimations.addEventListener('change', () => {
         applyAnimationsPreference(disableAnimations.checked);
         saveSetting('disableAnimations', disableAnimations.checked);
@@ -138,6 +148,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             syncBtn.textContent = 'Sync Now';
             syncBtn.disabled = false;
         }
+    });
+
+    // 5. Debug mode
+    debugMode.addEventListener('change', () => {
+        showReportSection(debugMode.checked);
+        saveSetting('debugMode', debugMode.checked);
+    });
+    reportBtn.addEventListener('click', saveReport);
+    reportNote.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') saveReport();
     });
 
     // Helpers - Debounced settings save to prevent race conditions
@@ -181,6 +201,100 @@ document.addEventListener('DOMContentLoaded', async () => {
         settingsToggle.classList.toggle('active', showSettings);
         settingsToggle.setAttribute('aria-pressed', String(showSettings));
         settingsToggle.setAttribute('aria-label', showSettings ? 'Close settings' : 'Open settings');
+    }
+
+    function showReportSection(visible) {
+        reportSection.hidden = !visible;
+        document.body.classList.toggle('debug-mode', visible);
+    }
+
+    /** Save what the page recorded as a file. Nothing is sent anywhere. */
+    async function saveReport() {
+        if (reportBtn.disabled) return;
+        reportBtn.disabled = true;
+        reportHint.textContent = 'Collecting...';
+        try {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            const frames = tab ? await collectFrameReports(tab.id) : [];
+            if (frames.length) {
+                await writeReport(frames);
+                reportHint.textContent = 'Saved to your downloads.';
+            } else {
+                reportHint.textContent = 'Nothing recorded here. Reload the page first.';
+            }
+        } catch (err) {
+            console.error(err);
+            reportHint.textContent = 'The report could not be saved.';
+        } finally {
+            reportBtn.disabled = false;
+        }
+    }
+
+    /**
+     * Ask every frame of the page for its recording. A frame says first that it is
+     * preparing one, so that a slow frame is not missed. Resolves to an empty list when
+     * nobody answers: a page of the browser itself, or one that is older than the extension.
+     */
+    function collectFrameReports(tabId) {
+        const NO_ANSWER_MS = 1000;
+        const LAST_ANSWER_MS = 250;
+        const GIVE_UP_MS = 10000;
+        return new Promise((resolve) => {
+            const frames = [];
+            let preparing = 0;
+            let timer = setTimeout(finish, NO_ANSWER_MS);
+            const giveUpTimer = setTimeout(finish, GIVE_UP_MS);
+            const port = chrome.tabs.connect(tabId, { name: REPORT_PORT });
+
+            function finish() {
+                clearTimeout(timer);
+                clearTimeout(giveUpTimer);
+                port.disconnect();
+                resolve(frames);
+            }
+
+            port.onMessage.addListener(({ type, frame }) => {
+                clearTimeout(timer);
+                if (type === 'preparing') {
+                    preparing++;
+                } else {
+                    preparing--;
+                    frames.push(frame);
+                }
+                if (preparing === 0) timer = setTimeout(finish, LAST_ANSWER_MS);
+            });
+            port.onDisconnect.addListener(() => {
+                void chrome.runtime.lastError; // nobody there
+                finish();
+            });
+        });
+    }
+
+    async function writeReport(frames) {
+        const synced = await chrome.storage.sync.get(STORAGE_KEYS.SETTINGS);
+        const local = await chrome.storage.local.get([STORAGE_KEYS.RATES, STORAGE_KEYS.RATES_TIMESTAMP]);
+        // The list of disabled sites concerns no one else.
+        const { disabledDomains, ...usedSettings } = { ...DEFAULT_SETTINGS, ...synced[STORAGE_KEYS.SETTINGS] };
+        const now = new Date();
+        const report = {
+            note: reportNote.value.trim(),
+            version: chrome.runtime.getManifest().version,
+            browser: navigator.userAgent,
+            languages: navigator.languages,
+            saved: now.toISOString(),
+            settings: usedSettings,
+            isSiteDisabled: disabledDomains.includes(currentHostname),
+            ratesFrom: local[STORAGE_KEYS.RATES_TIMESTAMP],
+            rates: local[STORAGE_KEYS.RATES],
+            frames: frames.sort((a, b) => Number(!!b.isTop) - Number(!!a.isTop)),
+        };
+
+        const time = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 1)], { type: 'application/json' }));
+        link.download = `currency-report-${currentHostname || 'page'}-${time}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     }
 
     function renderDisabledSites(domains) {

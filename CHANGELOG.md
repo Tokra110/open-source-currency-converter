@@ -14,6 +14,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Prices without any currency mark, such as `899,-` or `899:-`, convert on sites from the countries that write them that way.
 - The country of a site, its language, and the currency a shop states for search engines now tell which dollar, yen, or krone a bare symbol means. The default from the settings applies when the page does not say.
 - Old prices in Bulgarian lev and Croatian kuna convert with their fixed euro rates.
+- An option to shorten long amounts in forint, yen, won, rupiah, and króna: `283,636 Ft` becomes `284k Ft` where it is much longer than the original price or does not fit. The full amount shows on hover.
+- A debug mode that records what happens to the prices of a page, and a button in the popup that saves the record as a file, for reporting a problem.
 
 ### Changed
 
@@ -30,6 +32,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Stopped converting exchange rates, dollars or pesos that have no European Central Bank rate, and `$1` in program code on GitHub.
 - Fixed `$0.075` being read as 75, the second price of `$10 - $20` as negative, and sale prices as one number.
 - Fixed labels disappearing from charts and fields disappearing from forms next to a price.
+- Fixed prices staying unconverted next to the item count of a shopping cart.
 
 ## [1.3.3] - 2026-07-25
 

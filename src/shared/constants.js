@@ -159,7 +159,9 @@ function formatCurrencyAmount(amount, currencyCode, outputFormat = 'smart', brow
   return formatNumber(amount, locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-var SCALE_LETTERS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e4, 'K']];
+var SCALE_LETTERS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
+// Below this a letter saves nothing: "9.5k" is as long as "9,500".
+var MIN_SCALED_AMOUNT = 10000;
 var SCALE_WORDS = [
   [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']],
   [[1e12, 'billió'], [1e9, 'milliárd'], [1e6, 'millió']],
@@ -177,7 +179,7 @@ function scalesFor({ label, multiplier, text = '' }) {
 
 /** Format an amount that was written in a short form. Without one that fits, the whole amount is shown. */
 function formatCompactCurrencyAmount(amount, currencyCode, compact, outputFormat = 'smart', browserLocale) {
-  const scales = compact ? scalesFor(compact) : [];
+  const scales = compact && Math.abs(amount) >= MIN_SCALED_AMOUNT ? scalesFor(compact) : [];
   const scale = scales.find(([value]) => Math.abs(amount) >= value);
   if (!scale) return formatCurrencyAmount(amount, currencyCode, outputFormat, browserLocale);
 
@@ -189,12 +191,32 @@ function formatCompactCurrencyAmount(amount, currencyCode, compact, outputFormat
   return isWord ? `${number}\u00a0${name}` : `${number}${name}`;
 }
 
-/** A converted price as it stands on the page: "3,273 Ft". The space never breaks the line. */
-function formatConvertedPrice(amount, currencyCode, { outputFormat, compact, negativeStyle } = {}) {
+/**
+ * "284k" for 283,636 forints: three digits that count.
+ * @returns {string|null} null for small amounts and for currencies whose amounts are short anyway
+ */
+function formatShortAmount(amount, currencyCode, outputFormat = 'smart', browserLocale) {
+  if (!ZERO_DECIMAL_CURRENCIES.includes(currencyCode)) return null;
+  const rounded = Number(amount.toPrecision(3)); // first, so that 999,999 is "1M" and not "1,000k"
+  if (Math.abs(rounded) < MIN_SCALED_AMOUNT) return null;
+  const [value, letter] = SCALE_LETTERS.find(([scale]) => Math.abs(rounded) >= scale);
+  const locale = resolveOutputLocale(outputFormat, browserLocale);
+  return `${formatNumber(rounded / value, locale, { maximumSignificantDigits: 3 })}${letter}`;
+}
+
+/**
+ * A converted price as it stands on the page: "3,273 Ft". The space never breaks the line.
+ * @param {{ outputFormat?: string, compact?: object, negativeStyle?: string, short?: boolean }} options
+ * @returns {string|null} null when `short` is asked for and there is no short form
+ */
+function formatConvertedPrice(amount, currencyCode, { outputFormat, compact, negativeStyle, short } = {}) {
   const inParentheses = negativeStyle === 'parentheses';
   const value = inParentheses ? Math.abs(amount) : amount;
-  const symbol = CURRENCY_CODE_TO_SYMBOL[currencyCode] || currencyCode;
-  const label = `${formatCompactCurrencyAmount(value, currencyCode, compact, outputFormat)}\u00a0${symbol}`;
+  const number = short
+    ? formatShortAmount(value, currencyCode, outputFormat)
+    : formatCompactCurrencyAmount(value, currencyCode, compact, outputFormat);
+  if (number === null) return null;
+  const label = `${number}\u00a0${CURRENCY_CODE_TO_SYMBOL[currencyCode] || currencyCode}`;
   return inParentheses ? `(${label})` : label;
 }
 
@@ -227,8 +249,13 @@ var DEFAULT_SETTINGS = {
   conversionMode: 'auto', // 'auto' (wholescan) or 'interactive' (tooltip)
   theme: 'system', // 'system', 'light', 'dark'
   disabledDomains: [], // List of domains where extension is disabled
-  disableAnimations: false // Show the popup and the tooltip without motion
+  shortAmounts: false, // Write 283,636 Ft as 284k Ft where the whole amount is too long
+  disableAnimations: false, // Show the popup and the tooltip without motion
+  debugMode: false // Record what happens to the prices, for a report from the popup
 };
+
+/** The popup asks a page for its recording through a connection with this name. */
+var REPORT_PORT = 'report';
 
 function getSiteHostname(locationValue) {
   const ancestorOrigins = locationValue?.ancestorOrigins;

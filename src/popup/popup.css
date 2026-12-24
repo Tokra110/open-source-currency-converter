@@ -20,6 +20,10 @@ body {
     font-size: 14px;
 }
 
+body.debug-mode {
+    height: 478px;
+}
+
 .animations-disabled *,
 .animations-disabled *::before,
 .animations-disabled *::after {
@@ -30,6 +34,7 @@ body {
 .container {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     box-sizing: border-box;
     height: 100%;
     padding: 16px;
@@ -444,6 +449,10 @@ main.settings-active #settingsPanel {
     background: var(--surface-color);
 }
 
+.settings-fields-grid + .preference-row {
+    margin-top: 8px;
+}
+
 .preference-copy {
     min-width: 0;
 }
@@ -507,6 +516,60 @@ main.settings-active #settingsPanel {
     margin: 0;
     color: var(--text-muted);
     font-size: 11px;
+}
+
+/* Debug mode */
+.report-section {
+    margin-top: 10px;
+}
+
+.report-section label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.report-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.report-row input {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 7px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background-color: var(--surface-color);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 13px;
+}
+
+.report-row input:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+.report-btn {
+    padding: 7px 11px;
+    border: 1px solid var(--primary-color);
+    border-radius: 10px;
+    background: #eff6ff;
+    color: var(--primary-color);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.report-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
 }
 
 /* Footer */

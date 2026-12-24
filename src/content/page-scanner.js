@@ -49,6 +49,8 @@ var PageScanner = (() => {
   let rates = null;
   let enabled = false;
   let running = false;
+  /** Records everything in debug mode, otherwise null. */
+  let log = null;
 
   // ---------------------------------------------------------------------------
   // Converted texts
@@ -79,13 +81,27 @@ var PageScanner = (() => {
     return !!part && node.nodeValue === part.shown;
   }
 
-  /** @param {{ parts: Array<{ node: Text, source: string, shown: string }>, prices: number, label: string }} group */
+  /**
+   * @param {{ parts: Array<{ node: Text, source: string, shown: string, shorter?: string }>, prices: number, label: string, shorterLabel?: string }} group
+   *   `shorter` and `shorterLabel` only when the amounts can be written shorter still
+   */
   function show(group) {
     for (const part of group.parts) {
       const previous = groups.get(part.node);
       if (previous) release(previous);
       groups.set(part.node, group);
     }
+    write(group);
+    group.reference = new WeakRef(group);
+    live.add(group.reference);
+    priceCount += group.prices;
+    log?.addText('converted', group.parts[0].node, {
+      from: group.parts.map(({ source }) => source).join(' | '),
+      to: group.parts.map(({ shown }) => shown).join(' | '),
+    });
+  }
+
+  function write(group) {
     for (const part of group.parts) {
       part.node.nodeValue = part.shown;
       if (HAS_DIGIT.test(part.shown)) {
@@ -93,9 +109,21 @@ var PageScanner = (() => {
         if (outputs.size > MAX_OUTPUTS) outputs.delete(outputs.keys().next().value); // the oldest
       }
     }
-    group.reference = new WeakRef(group);
-    live.add(group.reference);
-    priceCount += group.prices;
+  }
+
+  /** The place is too small for the whole amounts. */
+  function shorten(group) {
+    for (const part of group.parts) part.shown = part.shorter;
+    group.label = group.shorterLabel;
+    group.shorterLabel = null;
+    write(group);
+    log?.addText('shortened', group.parts[0].node, { to: group.parts.map(({ shown }) => shown).join(' | ') });
+  }
+
+  /** The price stays as it is. @returns {null} */
+  function leave(node, price, why) {
+    log?.addLeft(node, price, why);
+    return null;
   }
 
   /** Forget a conversion and give the site its own texts back. */
@@ -138,6 +166,7 @@ var PageScanner = (() => {
     if (page && pageUrl === window.location.href) return;
     page = PageContext.fromDocument(document, window.location);
     pageUrl = window.location.href;
+    log?.add('address', { address: pageUrl });
   }
 
   const MAX_NEARBY_LEVELS = 12;
@@ -248,26 +277,72 @@ var PageScanner = (() => {
 
   /** What stands on the page instead of a price, or null when the price stays. */
   function replacementFor(node, detection, lengths) {
-    if (detection.isRate) return null;
+    const { original } = detection;
+    if (detection.isRate) return leave(node, original, 'exchange rate');
     const currency = resolveCurrency(node, detection, lengths);
-    if (!currency || currency === settings.targetCurrency) return null;
+    if (!currency) return leave(node, original, 'money without a rate, or two currencies nearby');
+    if (currency === settings.targetCurrency) return leave(node, original, `already ${currency}`);
     const amount = convertAmount(detection.amount, currency, settings.targetCurrency, rates);
-    if (amount === null || isRateOfTheDay(detection, currency)) return null;
+    if (amount === null) return leave(node, original, `no rate for ${currency}`);
+    if (isRateOfTheDay(detection, currency)) return leave(node, original, 'exchange rate of the day');
+    const options = { ...detection, outputFormat: settings.outputFormat };
+    const mayBeShort = settings.shortAmounts && !detection.compact;
     return {
       start: detection.start,
       end: detection.end,
-      value: formatConvertedPrice(amount, settings.targetCurrency, { ...detection, outputFormat: settings.outputFormat }),
-      original: detection.original.replace(/([$£¥฿₠-₿])\n/g, '$1').replace(/\s+/g, ' '),
+      value: formatConvertedPrice(amount, settings.targetCurrency, options),
+      short: mayBeShort ? formatConvertedPrice(amount, settings.targetCurrency, { ...options, short: true }) : null,
+      original: original.replace(/([$£¥฿₠-₿])\n/g, '$1').replace(/\s+/g, ' '),
       currency,
     };
   }
 
-  /** "Original: $10, $20 (USD)" */
-  function describeOriginals(replacements) {
+  /** "Original: $10, $20 (USD)", and the whole amounts when `values` has short ones */
+  function describeOriginals(replacements, values) {
     const parts = replacements.map(({ original, currency }, index) => (
       replacements[index + 1]?.currency === currency ? original : `${original} (${currency})`
     ));
-    return `Original: ${parts.join(', ')}`;
+    const whole = replacements.filter(({ value }, index) => value !== values[index]).map(({ value }) => value);
+    return `Original: ${parts.join(', ')}${whole.length ? `\nIn full: ${whole.join(', ')}` : ''}`;
+  }
+
+  // "$800" is four letters long, "283,636 Ft" ten.
+  const MUCH_LONGER = 1.5;
+  const SENTENCE_LENGTH = 25;
+
+  /** A sentence has room for any amount. A button or a price tag does not. */
+  function isInSentence(node, source, replacements) {
+    let around = source.trim().length;
+    for (const { original } of replacements) around -= original.length;
+    // "The laptop costs" | "$800" | "in most shops"
+    for (const { previousSibling, nextSibling } of [node, node.parentNode]) {
+      if (previousSibling?.nodeType === Node.TEXT_NODE) around += previousSibling.nodeValue.trim().length;
+      if (nextSibling?.nodeType === Node.TEXT_NODE) around += nextSibling.nodeValue.trim().length;
+    }
+    return around > SENTENCE_LENGTH;
+  }
+
+  /**
+   * Put a group together. The whole amounts stand on the page, or short ones ("284k Ft") in
+   * place of much shorter prices. When the place turns out to be too small, `fitAll` takes
+   * the short ones too.
+   * @param {(values: string[]) => string[]} place - puts an amount for each replacement into the texts of the nodes
+   */
+  function createGroup(nodes, replacements, hasRoom, place) {
+    const values = replacements.map(({ value, short, original }) => (
+      short && !hasRoom && value.length > original.length * MUCH_LONGER ? short : value
+    ));
+    const shortest = replacements.map(({ value, short }) => short || value);
+    const canShorten = shortest.some((value, index) => value !== values[index]);
+    const texts = place(values);
+    const shorter = canShorten ? place(shortest) : [];
+    return {
+      parts: nodes.map((node, index) => ({ node, source: sourceOf(node), shown: texts[index], shorter: shorter[index] })),
+      prices: replacements.length,
+      label: describeOriginals(replacements, values),
+      shorterLabel: canShorten ? describeOriginals(replacements, shortest) : null,
+      isSplit: nodes.length > 1,
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -288,7 +363,7 @@ var PageScanner = (() => {
     const texts = [];
     for (const root of roots) collectTexts(root, texts);
     return {
-      texts, read: 0, previous: null, splits: [], found: [], equalSigns: [],
+      texts, since: performance.now(), read: 0, previous: null, splits: [], found: [], equalSigns: [],
       written: 0, splitsWritten: 0, claimed: new Set(), lengths: new Map(),
     };
   }
@@ -314,7 +389,11 @@ var PageScanner = (() => {
   function readText(job, node) {
     const source = sourceOf(node);
     const text = source.trim();
-    if (!text || source.length > MAX_TEXT_LENGTH) return;
+    if (!text) return;
+    if (source.length > MAX_TEXT_LENGTH) {
+      log?.note(node, 'text too long');
+      return;
+    }
     if (!groups.has(node) && outputs.has(source)) {
       const original = outputs.get(source);
       if (original && !isOffLimits(node)) {
@@ -327,6 +406,7 @@ var PageScanner = (() => {
 
     const previous = job.previous;
     const detections = HAS_DIGIT.test(text) ? detect(source, true) : [];
+    if (!detections.length) log?.note(node, 'no price seen');
     const current = {
       node,
       text,
@@ -443,10 +523,14 @@ var PageScanner = (() => {
 
   /**
    * "1" | "2" | "9": digits of one number in elements of their own, which we cannot read safely.
-   * A number that has cents already does not go on, and "12" | "679,00" are two numbers.
+   * A number that has cents already does not go on. Digits outside of the element that holds the
+   * price are another number: the "3" of a shopping cart next to "679,00 kr.".
    */
   function touchesDigits(original, nodes, texts, first, last) {
+    let scope = nodes[first].parentElement;
+    while (scope && !scope.contains(nodes[last])) scope = scope.parentElement;
     const isGlued = (left, right) => /\d$/.test(sourceOf(nodes[left])) && /^\d/.test(sourceOf(nodes[right])) &&
+      scope?.contains(nodes[left]) && scope.contains(nodes[right]) &&
       nodes[left].parentElement !== nodes[right].parentElement && !connection(nodes[left], nodes[right])?.acrossBlocks;
     if (last + 1 < nodes.length && /^\d+$/.test(texts[last + 1]) && !HAS_CENTS.test(original) && isGlued(last, last + 1)) return true;
     return first > 0 && /^\d{1,3}$/.test(texts[first - 1]) && /^\d(?:\d{2})?(?!\d)/.test(texts[first]) && isGlued(first - 1, first);
@@ -490,20 +574,25 @@ var PageScanner = (() => {
   function convertSplit(job, { first, second }) {
     if (job.claimed.has(first) && job.claimed.has(second)) return null;
     if (!first.isConnected || !second.isConnected) return null;
+    const pair = log && `${sourceOf(first).trim()} | ${sourceOf(second).trim()}`;
     const link = connection(first, second);
-    if (!link || belongsElsewhere(first, second, link.scope)) return null;
-    if (isOffLimits(first) || isOffLimits(second)) return null;
+    if (!link) return leave(first, pair, 'too far from each other');
+    if (belongsElsewhere(first, second, link.scope)) return leave(first, pair, 'the sign belongs to another number');
+    if (isOffLimits(first) || isOffLimits(second)) return leave(first, pair, 'code, or a place to write');
 
     const around = gatherPieces(first, second);
     const reading = readPieces(around, first, second) ||
       readPieces(around.filter(node => link.scope.contains(node)), first, second);
-    if (!reading) return null;
+    if (!reading) return leave(first, pair, 'no price when read together');
 
     const { nodes, texts, joined, detections, main } = reading;
     const pieces = SplitPrice.touched(joined, main);
     if (pieces.every(index => isConverted(nodes[index]))) return null; // nothing changed since
-    if (pieces.some(index => job.claimed.has(nodes[index])) || isSuspiciousSplit(main, pieces, texts, nodes)) return null;
-    if (detections.some(other => other !== main && (areRates(main, other) || areRates(other, main)))) return null;
+    if (pieces.some(index => job.claimed.has(nodes[index]))) return leave(first, pair, 'a part of another price');
+    if (isSuspiciousSplit(main, pieces, texts, nodes)) return leave(first, pair, 'does not look like one price');
+    if (detections.some(other => other !== main && (areRates(main, other) || areRates(other, main)))) {
+      return leave(first, pair, 'exchange rates');
+    }
     if (main.currencies.length === 1) page.noteCurrency(main.currencies[0]);
 
     // A second price in the same elements ("$" | "10 - 20") goes along.
@@ -513,12 +602,10 @@ var PageScanner = (() => {
     pieces.forEach(index => job.claimed.add(nodes[index]));
     if (replacements.includes(null)) return null;
 
-    const results = SplitPrice.distribute(texts, joined, replacements);
-    const parts = pieces.map((index) => {
-      const source = sourceOf(nodes[index]);
-      return { node: nodes[index], source, shown: source.replace(texts[index], () => results[index]) };
+    return createGroup(pieces.map(index => nodes[index]), replacements, false, (values) => {
+      const results = SplitPrice.distribute(texts, joined, replacements.map((replacement, index) => ({ ...replacement, value: values[index] })));
+      return pieces.map(index => sourceOf(nodes[index]).replace(texts[index], () => results[index]));
     });
-    return { parts, prices: replacements.length, label: describeOriginals(replacements), isSplit: true };
   }
 
   // ---------------------------------------------------------------------------
@@ -527,21 +614,28 @@ var PageScanner = (() => {
 
   function convertText(job, { node, source, detections }) {
     if (job.claimed.has(node) || !node.isConnected || sourceOf(node) !== source || isConverted(node)) return null;
-    if (isOffLimits(node)) return null;
+    if (isOffLimits(node)) return leave(node, detections[0].original, 'code, or a place to write');
 
     // Proof for an unclear mark may have turned up after the text was read.
     const sure = detections.every(detection => detection.sure) ? detections : detect(source);
+    if (log && sure !== detections) {
+      detections.filter(({ start }) => !sure.some(price => price.start === start))
+        .forEach(({ original }) => leave(node, original, 'needs proof that the page uses this currency'));
+    }
     const replacements = sure.map(detection => replacementFor(node, detection, job.lengths)).filter(Boolean);
     if (!replacements.length) return null;
-    let shown = '';
-    let position = 0;
-    for (const { start, end, value } of replacements) {
-      shown += source.slice(position, start) + value;
-      position = end;
-    }
-    shown += source.slice(position);
-    return { parts: [{ node, source, shown }], prices: replacements.length, label: describeOriginals(replacements) };
+    return createGroup([node], replacements, isInSentence(node, source, replacements), (values) => {
+      let shown = '';
+      let position = 0;
+      replacements.forEach(({ start, end }, index) => {
+        shown += source.slice(position, start) + values[index];
+        position = end;
+      });
+      return [shown + source.slice(position)];
+    });
   }
+
+  const MANY_TEXTS = 20;
 
   /** Work on a job until it is done or the time is up. @returns {boolean} done */
   function advance(job, hasTime) {
@@ -566,6 +660,7 @@ var PageScanner = (() => {
       if (isTimeUp()) done = false;
     }
     showAll(converted);
+    if (done && job.texts.length >= MANY_TEXTS) log?.add('read', { texts: job.texts.length, took: Math.round(performance.now() - job.since) });
     return done;
   }
 
@@ -589,6 +684,10 @@ var PageScanner = (() => {
   const MIN_FONT_RATIO = 0.6;
   const MIN_FONT_SIZE_PX = 9;
   const MAX_UNFITTED = 1000;
+  // An amount can also push away what stands next to it, which shows in the boxes further out.
+  const BOXES_AROUND = 3;
+  const NEW_LINE_RATIO = 1.5;
+  const MIN_BOX_WIDTH_PX = 5; // smaller ones hide a text for screen readers
   let unfitted = [];
   let fitHandle = null;
   let measuringRange = null;
@@ -598,7 +697,14 @@ var PageScanner = (() => {
     return (group.parts.find(({ shown }) => HAS_DIGIT.test(shown)) || group.parts[0]).node;
   }
 
-  /** Width of the price and how much its box overflows. Null when it is not on screen. */
+  /** The element that holds nothing but the amount. */
+  function elementOf(group) {
+    const node = mainNode(group);
+    const element = node.parentElement;
+    return element?.textContent.trim() === node.nodeValue.trim() ? element : null;
+  }
+
+  /** Width of the price and how full its boxes are, from the inside out. Null when it is not on screen. */
   function measure(group) {
     const node = mainNode(group);
     measuringRange ||= document.createRange();
@@ -607,28 +713,63 @@ var PageScanner = (() => {
     if (!width) return null;
     let box = node.parentElement;
     for (let level = 0; box && !box.clientWidth && level < 5; level++) box = box.parentElement;
-    if (!box?.clientWidth || box === document.body || box === document.documentElement) return null;
-    return { width, overflowX: box.scrollWidth - box.clientWidth, overflowY: box.scrollHeight - box.clientHeight };
+    if (!box || box.clientWidth < MIN_BOX_WIDTH_PX) return null;
+    const boxes = [];
+    while (box && box !== document.body && box !== document.documentElement && boxes.length < (group.shorterLabel ? BOXES_AROUND : 1)) {
+      const { clientWidth, clientHeight } = box;
+      boxes.push({ height: clientHeight, overflowX: box.scrollWidth - clientWidth, overflowY: box.scrollHeight - clientHeight });
+      box = box.parentElement;
+    }
+    return boxes.length ? { width, boxes } : null;
   }
 
-  /** Write an amount smaller when it no longer fits where the original price did. */
+  function isTooWide(before, after) {
+    return after.overflowX > 1 && after.overflowX > before.overflowX + 1;
+  }
+
+  function isTooHigh(before, after) {
+    return after.overflowY > 1 && before.overflowY <= 1;
+  }
+
+  /** Does the amount stick out, push something out of a box or start a new line? */
+  function isCrowded(before, after) {
+    return isTooWide(before.boxes[0], after.boxes[0]) || before.boxes.some((was, index) => {
+      const is = after.boxes[index];
+      const hasNewLine = was?.height > 0 && is?.height >= was.height * NEW_LINE_RATIO;
+      return !!is && (hasNewLine || isTooHigh(was, is) || (is.overflowX > 1 && was.overflowX <= 1));
+    });
+  }
+
+  /** An amount that no longer fits where the original price did is written shorter, then smaller. */
   function fitAll() {
     fitHandle = null;
-    const tight = [];
+    const measured = [];
     for (const { group, before } of unfitted) {
-      if (!live.has(group.reference)) continue;
-      const node = mainNode(group);
-      const element = node.parentElement;
-      if (!element || element.textContent.trim() !== node.nodeValue.trim()) continue;
+      if (!live.has(group.reference) || !(group.shorterLabel || elementOf(group))) continue;
       const after = measure(group);
-      if (!after) continue;
-      const tooWide = after.overflowX > 1 && after.overflowX > before.overflowX + 1;
-      const tooHigh = after.overflowY > 1 && before.overflowY <= 1;
-      if (!tooWide && !tooHigh) continue;
-      const ratio = tooHigh ? before.width / after.width : (after.width - after.overflowX) / after.width;
-      if (ratio < 1) tight.push({ group, element, ratio: Math.max(ratio, MIN_FONT_RATIO), size: parseFloat(getComputedStyle(element).fontSize) });
+      if (after) measured.push({ group, before, after });
     }
     unfitted = [];
+
+    const crowded = measured.filter(({ group, before, after }) => group.shorterLabel && isCrowded(before, after));
+    if (crowded.length) {
+      crowded.forEach(({ group }) => shorten(group));
+      observer?.takeRecords(); // our own changes
+      for (const entry of measured) entry.after = measure(entry.group);
+    }
+
+    const tight = [];
+    for (const { group, before, after } of measured) {
+      if (!after) continue;
+      const [was, is] = [before.boxes[0], after.boxes[0]];
+      const tooHigh = isTooHigh(was, is);
+      if (!tooHigh && !isTooWide(was, is)) continue;
+      const element = elementOf(group);
+      const ratio = tooHigh ? before.width / after.width : (after.width - is.overflowX) / after.width;
+      if (element && ratio < 1) {
+        tight.push({ group, element, ratio: Math.max(ratio, MIN_FONT_RATIO), size: parseFloat(getComputedStyle(element).fontSize) });
+      }
+    }
     for (const { group, element, ratio, size } of tight) {
       group.fitted = element;
       group.siteFontSize = element.style.fontSize;
@@ -650,7 +791,7 @@ var PageScanner = (() => {
     for (const child of element.childNodes) {
       if (child.nodeType !== Node.TEXT_NODE || !isConverted(child)) continue;
       const group = groups.get(child);
-      hovered = { element, group, title: element.getAttribute('title') };
+      hovered = { element, group, label: group.label, title: element.getAttribute('title') };
       element.setAttribute('title', group.label);
       return;
     }
@@ -658,9 +799,9 @@ var PageScanner = (() => {
 
   function clearHover() {
     if (!hovered) return;
-    const { element, group, title } = hovered;
+    const { element, label, title } = hovered;
     hovered = null;
-    if (element.getAttribute('title') !== group.label) return; // the site changed it meanwhile
+    if (element.getAttribute('title') !== label) return; // the site changed it meanwhile
     if (title === null) element.removeAttribute('title');
     else element.setAttribute('title', title);
   }
@@ -676,7 +817,7 @@ var PageScanner = (() => {
 
   function schedule() {
     if (idleHandle !== null || (!job && !waiting.size)) return;
-    idleHandle = window.requestIdleCallback((deadline) => {
+    idleHandle = window.requestIdleCallback(recorded((deadline) => {
       idleHandle = null;
       const end = performance.now() + SLICE_MS;
       const hasTime = () => performance.now() < end || (!deadline.didTimeout && deadline.timeRemaining() > 2);
@@ -688,7 +829,19 @@ var PageScanner = (() => {
         if (advance(job, hasTime)) job = null;
       }
       schedule();
-    }, { timeout: IDLE_TIMEOUT_MS });
+    }), { timeout: IDLE_TIMEOUT_MS });
+  }
+
+  /** Mistakes of our own go into the recording too. */
+  function recorded(callback) {
+    return (...args) => {
+      try {
+        callback(...args);
+      } catch (error) {
+        log?.addError(error);
+        throw error;
+      }
+    };
   }
 
   /** Without the nodes that left the page or lie inside another one. */
@@ -754,12 +907,15 @@ var PageScanner = (() => {
   function onRewrite(node, group) {
     const part = partOf(node);
     if (node.nodeValue === part.shown) return;
+    log?.addText('site wrote', node, { was: part.source, now: node.nodeValue });
     if (node.nodeValue !== part.source) unsettle(group);
     if (isFight(node)) {
+      log?.addText('gave up', node, { now: node.nodeValue });
       const text = node.nodeValue;
       release(group);
       node.nodeValue = text;
       abandoned.add(node);
+      log?.note(node, 'given up, the site insists on its text');
       return;
     }
     part.source = node.nodeValue;
@@ -769,6 +925,7 @@ var PageScanner = (() => {
   /** The site replaced the text node of a converted price: the new node takes the place of the old one. */
   function adopt(node, group) {
     const [part] = group.parts;
+    log?.addText('site replaced', node, { was: part.source, now: node.nodeValue });
     if (node.nodeValue !== part.source) unsettle(group);
     groups.delete(part.node);
     part.node = node;
@@ -782,7 +939,7 @@ var PageScanner = (() => {
     if (!unsettled.size) settleSince = now;
     unsettled.add(group);
     clearTimeout(settleTimer);
-    settleTimer = setTimeout(settle, Math.min(SETTLE_MS, Math.max(0, settleSince + SETTLE_MAX_MS - now)));
+    settleTimer = setTimeout(recorded(settle), Math.min(SETTLE_MS, Math.max(0, settleSince + SETTLE_MAX_MS - now)));
   }
 
   function settle() {
@@ -860,11 +1017,16 @@ var PageScanner = (() => {
       if (tooltip?.contains(record.target)) continue;
       if (record.type === 'characterData') {
         const group = groups.get(record.target);
-        if (group) onRewrite(record.target, group);
-        else added.add(record.target);
+        if (group) {
+          onRewrite(record.target, group);
+        } else {
+          log?.addRewrite(record.target);
+          added.add(record.target);
+        }
         continue;
       }
 
+      log?.addSiteChange(record);
       let replaced = null;
       for (const node of record.removedNodes) {
         if (node.isConnected) continue;
@@ -910,7 +1072,9 @@ var PageScanner = (() => {
       watch(element.shadowRoot);
       late.push(element.shadowRoot);
     }
-    if (late.length) scanNow(late);
+    if (!late.length) return;
+    log?.add('found late', { shadowRoots: late.length });
+    scanNow(late);
   }
 
   // ---------------------------------------------------------------------------
@@ -965,10 +1129,12 @@ var PageScanner = (() => {
   }
 
   function start() {
+    log?.add('start asked');
     whenPageIsReady(() => {
       if (!enabled || running) return;
       running = true;
-      observer = new MutationObserver(onMutations);
+      log?.add('start');
+      observer = new MutationObserver(recorded(onMutations));
       watched = new WeakSet();
       watch(document);
       document.addEventListener('mouseover', onPointerOver, { capture: true, passive: true });
@@ -982,6 +1148,7 @@ var PageScanner = (() => {
   function stop() {
     if (!running) return;
     running = false;
+    log?.add('stop');
     observer.disconnect();
     observer = null;
     document.removeEventListener('mouseover', onPointerOver, { capture: true });
@@ -1016,6 +1183,8 @@ var PageScanner = (() => {
 
   const SETTINGS_THAT_CHANGE_PRICES = [
     'targetCurrency', 'defaultDollarCurrency', 'defaultYenCurrency', 'defaultKrCurrency', 'numberFormat', 'outputFormat',
+    'shortAmounts',
+    'debugMode', // a recording that starts late has to see every price once
   ];
 
   /** Start, stop or refresh. Called with the settings and rates at first and after every change. */
@@ -1024,17 +1193,35 @@ var PageScanner = (() => {
       SETTINGS_THAT_CHANGE_PRICES.some(key => settings?.[key] !== newSettings[key]);
     settings = newSettings;
     rates = newRates;
+    log = settings.debugMode ? DebugLog : null;
     enabled = shouldBeEnabled();
     if (!enabled) {
       stop();
     } else if (!running) {
       start();
     } else if (changed) {
+      log?.add('refresh');
       cancelWork();
       restoreAll();
       scanNow([document.body]);
     }
   }
 
-  return { update, restoreAll, getReplacementCount: () => priceCount, isSensitiveEmbeddedFrame };
+  /** For the report of the debug mode. */
+  function describe() {
+    return {
+      enabled,
+      running,
+      hasRates: !!rates,
+      isSensitiveFrame: isSensitiveEmbeddedFrame(document, window),
+      prices: priceCount,
+      waiting: waiting.size + (job ? 1 : 0),
+      page: page && page.describe(),
+    };
+  }
+
+  return {
+    update, restoreAll, getReplacementCount: () => priceCount, isSensitiveEmbeddedFrame,
+    sourceOf, isConverted, isOffLimits, describe, // for the debug mode
+  };
 })();

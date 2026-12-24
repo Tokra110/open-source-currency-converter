@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>The popup</title>
+</head>
+<body>
+<script src="helpers.js"></script>
+<script>
+  /**
+   * The popup with its own scripts, in a window that has the stand-in for the browser's
+   * functions. `page` answers for the frames of the page that is open behind it.
+   */
+  const page = { frames: null };
+  const files = [];
+  const contents = [];
+
+  chrome.runtime.getManifest = () => ({ version: '9.8.7' });
+  chrome.storage.sync.set = async values => store('sync', values);
+  chrome.tabs = {
+    query: async () => [{ id: 7, url: 'https://shop.example/cart?item=1' }],
+    connect: (tabId, { name }) => {
+      const listeners = { message: [], disconnect: [] };
+      setTimeout(() => {
+        if (tabId !== 7 || name !== REPORT_PORT || !page.frames) listeners.disconnect.forEach(listener => listener());
+        for (const { after, frame } of page.frames || []) {
+          listeners.message.forEach(listener => listener({ type: 'preparing' }));
+          setTimeout(() => listeners.message.forEach(listener => listener({ type: 'report', frame })), after);
+        }
+      }, 10);
+      return {
+        onMessage: { addListener: listener => listeners.message.push(listener) },
+        onDisconnect: { addListener: listener => listeners.disconnect.push(listener) },
+        disconnect: () => {},
+      };
+    },
+  };
+  const createObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (blob) => {
+    contents.push(blob);
+    return createObjectURL(blob);
+  };
+  HTMLAnchorElement.prototype.click = function click() { files.push(this.download); };
+
+  const element = id => document.getElementById(id);
+  const settingsNow = () => stored.sync.settings;
+
+  addEventListener('load', async () => {
+    const popup = await (await fetch('/src/popup/popup.html')).text();
+    document.open(); // the window stays, its listeners go
+    addEventListener('load', () => report(async () => {
+      await wait(100);
+      check('the site', textOf(element('siteHostname')), 'shop.example');
+      check('no report without the debug mode', [element('reportSection').checkVisibility(), document.body.clientHeight], [false, 390]);
+
+      element('shortAmounts').click();
+      element('debugMode').click();
+      await wait(200);
+      check('both switches are saved', [settingsNow().shortAmounts, settingsNow().debugMode, settingsNow().targetCurrency], [true, true, 'HUF']);
+      check('now there is a report', [element('reportSection').checkVisibility(), document.body.clientHeight > 390], [true, true]);
+      const [main, section, footer] = ['main', '#reportSection', 'footer'].map(part => document.querySelector(part).getBoundingClientRect());
+      check('nothing covers it', main.bottom <= section.top && section.bottom <= footer.top && footer.bottom <= document.body.clientHeight, true);
+      const isInside = () => [...document.querySelectorAll('.container > *')].every(part => part.getBoundingClientRect().right <= document.body.clientWidth);
+      check('nothing sticks out', isInside(), true);
+
+      element('reportBtn').click();
+      await waitFor(() => !element('reportBtn').disabled);
+      check('a page that does not answer', [textOf(element('reportHint')), files.length, isInside()], ['Nothing recorded here. Reload the page first.', 0, true]);
+
+      changeSettings({ disabledDomains: ['private.example'] });
+      page.frames = [{ after: 20, frame: { address: 'https://ad.example' } }, { after: 600, frame: { address: 'https://shop.example', isTop: true } }];
+      element('reportNote').value = ' The price changes back ';
+      element('reportNote').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      element('reportBtn').click(); // one report is enough
+      await waitFor(() => !element('reportBtn').disabled);
+      check('one file', [files.length, /^currency-report-shop\.example-\d{4}-\d\d-\d\d-\d{6}\.json$/.test(files[0])], [1, true]);
+      check('the popup says so', [textOf(element('reportHint')), isInside()], ['Saved to your downloads.', true]);
+      const text = await contents[0].text();
+      const { note, version, settings, rates, frames, isSiteDisabled } = JSON.parse(text);
+      check('what it holds', [note, version, settings.targetCurrency, settings.debugMode, rates.HUF, isSiteDisabled], ['The price changes back', '9.8.7', 'HUF', true, 360, false]);
+      check('the page first, then its frames', frames.map(({ address }) => address), ['https://shop.example', 'https://ad.example']);
+      check('not the list of disabled sites', /private/.test(text), false);
+
+      element('debugMode').click();
+      await wait(200);
+      check('switched off', [settingsNow().debugMode, element('reportSection').checkVisibility(), document.body.clientHeight], [false, false, 390]);
+    }));
+    document.write(popup.replace('<head>', '<head><base href="/src/popup/">'));
+    document.close();
+  });
+</script>
+</body>
+</html>
