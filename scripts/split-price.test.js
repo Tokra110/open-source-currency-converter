@@ -58,4 +58,9 @@ assert.deepStrictEqual(
 );
 assert.deepStrictEqual(plain(SplitPrice.touched(range.joined, range.detections[0])), [0, 1]);
 
+// A number that is spelled out, one letter in each element
+assert.strictEqual(SplitPrice.join([...'1 299,00 kr'], () => false, () => true).text, '1 299,00 kr');
+assert.strictEqual(SplitPrice.join(['CAD', ...'180.00'], () => false, index => index > 1).text, 'CAD\n180.00');
+assert.strictEqual(SplitPrice.join(['CAD', ...'180.00'], () => false).text, 'CAD\n1\n8\n0.\n0\n0');
+
 console.log('split-price: all tests passed');

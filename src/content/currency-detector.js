@@ -68,6 +68,12 @@ var CurrencyDetector = (() => {
     return char === '-' || char === '−';
   }
 
+  /** How far apart are two parts of a price? 0: not at all, 1: a space, 2: they stand on two lines or in two elements. */
+  function gapBetween(text, start, end) {
+    if (start >= end) return 0;
+    return text.slice(start, end).includes('\n') ? 2 : 1;
+  }
+
   function skipSpaces(text, index, step) {
     let at = index;
     while (isSpace(text[at])) at += step;
@@ -423,7 +429,7 @@ var CurrencyDetector = (() => {
     if (last < floor) return null;
     const mark = readMarkEnding(text, last, floor, page);
     if (!mark || mark.start < floor) return null;
-    mark.gap = last < at ? 1 : 0;
+    mark.gap = gapBetween(text, last + 1, at + 1);
     mark.negative = negative;
     if (mark.kind !== 'symbol' || mark.token.length > 1) return mark;
 
@@ -503,7 +509,7 @@ var CurrencyDetector = (() => {
       const at = skipSpaces(text, from, 1);
       const mark = readMarkAt(text, at, page);
       if (!mark) return null;
-      mark.gap = at > from ? 1 : 0;
+      mark.gap = gapBetween(text, from, at);
       if (mark.token === '$') {
         const country = countryAfterDollar(text, mark.end);
         if (country) Object.assign(mark, country, { token: text.slice(mark.start, country.end) });
@@ -737,20 +743,21 @@ var CurrencyDetector = (() => {
 
   /**
    * Does the mark after a number belong to the next number instead?
-   * "Qty 5 $10", "Model 2 € 7,40 € 3,70" yes, "5 € 10,50 €" no.
+   * "Qty 5 $10", "Model 2 € 7,40 € 3,70" yes, "5 € 10,50 €" and "5 $ 10 $" no.
    */
   function belongsToNext(text, mark, hasOwnMark, numbers, index, page) {
     const next = numbers[index + 1];
     if (!next || behindMark(text, mark) !== next.start) return false;
-    const gapAfter = next.start > mark.end ? 1 : 0;
+    const gapAfter = gapBetween(text, mark.end, next.start);
     if (gapAfter !== mark.gap) return gapAfter < mark.gap;
-    if (mark.side === 'before' || hasOwnMark) return true;
-    if (isMoneyShaped(numbers[index]) || !isMoneyShaped(next)) return false;
+    if (hasOwnMark) return true;
+    const isMostlyInFront = mark.side === 'before';
+    if (!isMostlyInFront && (isMoneyShaped(numbers[index]) || !isMoneyShaped(next))) return false;
 
     // When the last number of the row has no mark behind it, every mark stands in front.
     for (let last = index + 1; ; last++) {
       const follower = readMarkAt(text, skipSpaces(text, numbers[last].end, 1), page);
-      if (!follower) return true;
+      if (!follower || (isMostlyInFront && follower.token !== mark.token)) return true;
       if (numbers[last + 1]?.start !== behindMark(text, follower)) return false;
     }
   }

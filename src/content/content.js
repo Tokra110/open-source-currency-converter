@@ -88,8 +88,8 @@
   }
 
   /**
-   * The selected text, or null when it is too long for a price. The parts of a
-   * split price ("$" | "40" | raised "99") are put together the way the page shows them.
+   * The selected text, or null when it is too long for a price or cannot be read. The parts of a split
+   * price ("$" | "40" | raised "99", "1" | "8" | "0") are put together the way the page shows them.
    */
   function readSelection(range) {
     const nodes = [];
@@ -102,25 +102,49 @@
       if (range.comparePoint(node, 0) > 0) break;
       const from = node === range.startContainer ? range.startOffset : 0;
       const to = node === range.endContainer ? range.endOffset : node.length;
-      const text = node.nodeValue.slice(from, to).trim();
-      if (!text || !node.parentElement?.checkVisibility()) continue;
+      const value = node.nodeValue.slice(from, to);
+      const previous = nodes[nodes.length - 1];
+      const isSpaceInNumber = !!value && !!previous && SplitPrice.areNeighbours(previous, node); // "1" | " " | "2" | "9" | "9"
+      const text = value.trim() || (isSpaceInNumber ? value : '');
+      if (!text || !node.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (previous && SplitPrice.isWheel(previous, node)) return null;
       length += text.length;
       if (length > LIMITS.MAX_SELECTION_LENGTH) return null;
       nodes.push(node);
       texts.push(text);
     }
-    return SplitPrice.join(texts, index => SplitPrice.isRaised(nodes[index], nodes[index - 1])).text;
+    return SplitPrice.join(
+      texts,
+      index => SplitPrice.isRaised(nodes[index], nodes[index - 1]),
+      index => SplitPrice.looksLikeOne(nodes[index - 1], nodes[index]),
+    ).text;
+  }
+
+  const MAX_NEARBY_LENGTH = 200;
+  const CODE = /(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])/g;
+
+  /** The "CAD" that stands next to a selected "180,00 $". Null when there is none, or more than one. */
+  function codeNearby(range, currencies) {
+    const { commonAncestorContainer: around } = range;
+    for (let element = around.nodeType === Node.ELEMENT_NODE ? around : around.parentElement; element; element = element.parentElement) {
+      if (element.textContent.length > MAX_NEARBY_LENGTH) return null;
+      const codes = new Set(element.innerText?.match(CODE)?.filter(code => currencies.includes(code)));
+      if (codes.size) return codes.size === 1 ? [...codes][0] : null;
+    }
+    return null;
   }
 
   async function convertSelection() {
     const selection = window.getSelection();
     if (!selection?.rangeCount || !isEnabledHere()) return;
-    const text = readSelection(selection.getRangeAt(0));
+    const range = selection.getRangeAt(0);
+    const text = readSelection(range);
     if (!text || !/\d/.test(text)) return;
 
     const page = PageContext.fromDocument(document, window.location);
     const detection = CurrencyDetector.detectCurrency(text, settings.numberFormat, { page });
-    const currency = detection && page.resolve(detection);
+    const named = detection?.currencies.length > 1 ? codeNearby(range, detection.currencies) : null;
+    const currency = named || (detection && page.resolve(detection));
     if (DebugLog.isOn) DebugLog.add('selected', { says: text, price: detection?.original, currency });
     if (!detection || currency === null) return; // null: money without a rate
 

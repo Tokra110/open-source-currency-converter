@@ -169,24 +169,28 @@ var PageScanner = (() => {
     log?.add('address', { address: pageUrl });
   }
 
+  const isVisible = node => !!node.parentElement?.checkVisibility();
+
   const MAX_NEARBY_LEVELS = 12;
   const MAX_NEARBY_LENGTH = 2000;
   const NO_RATE = 'no rate';
   const SHARED_CURRENCIES = new Set(['USD', 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'JPY', 'CNY', 'SEK', 'NOK', 'DKK', 'ISK']);
   const EXPLICIT_CODE = /(?:^|[^A-Za-zÀ-ɏ])[A-Z]{3}(?![A-Za-zÀ-ɏ])/;
 
-  /** Element -> currencies that texts inside it name: by code ("CAD") and by sign ("US$"). */
+  /** Element -> currencies that texts inside it name: by code ("CAD"), by sign ("US$") and by a hidden code. */
   let named = new WeakMap();
   let anyNamed = false;
 
   function nameCurrency(node, currency, by) {
     if (currency !== NO_RATE && !SHARED_CURRENCIES.has(currency)) return;
-    if (!node.parentElement?.checkVisibility()) return;
+    const isShown = isVisible(node);
+    if (!isShown && by === 'sign') return;
+    const kind = isShown ? by : 'hidden';
     anyNamed = true;
     let element = node.parentElement;
     for (let level = 0; element && level < MAX_NEARBY_LEVELS; level++) {
-      if (!named.has(element)) named.set(element, { code: new Set(), sign: new Set() });
-      named.get(element)[by].add(currency);
+      if (!named.has(element)) named.set(element, {});
+      (named.get(element)[kind] ||= new Set()).add(currency);
       element = element.parentElement || element.getRootNode().host;
     }
   }
@@ -218,7 +222,9 @@ var PageScanner = (() => {
 
   /** @returns {string|null} The currency code, or null when the price stays as it is. */
   function resolveCurrency(node, detection, lengths) {
-    const byCode = detection.currencies.length > 1 ? nearbyCurrency(node, detection, 'code', lengths) : undefined;
+    const isShared = detection.currencies.length > 1;
+    let byCode = isShared ? nearbyCurrency(node, detection, 'code', lengths) : undefined;
+    if (isShared && byCode === undefined && !isVisible(node)) byCode = nearbyCurrency(node, detection, 'hidden', lengths);
     if (byCode) return byCode;
     const byPage = page.resolve(detection);
     if (byPage !== undefined) return byPage;
@@ -363,7 +369,7 @@ var PageScanner = (() => {
     const texts = [];
     for (const root of roots) collectTexts(root, texts);
     return {
-      texts, since: performance.now(), read: 0, previous: null, splits: [], found: [], equalSigns: [],
+      texts, since: performance.now(), read: 0, previous: null, words: new Map(), splits: [], found: [], equalSigns: [],
       written: 0, splitsWritten: 0, claimed: new Set(), lengths: new Map(),
     };
   }
@@ -387,9 +393,13 @@ var PageScanner = (() => {
 
   /** Read one text: which prices it holds, and whether it continues the text before. */
   function readText(job, node) {
-    const source = sourceOf(node);
+    const own = sourceOf(node);
+    if (!own.trim()) return;
+    const word = wordOf(node, job.words);
+    if (word?.isRead) return;
+    if (word) word.isRead = true;
+    const source = word ? word.text : own;
     const text = source.trim();
-    if (!text) return;
     if (source.length > MAX_TEXT_LENGTH) {
       log?.note(node, 'text too long');
       return;
@@ -406,9 +416,11 @@ var PageScanner = (() => {
 
     const previous = job.previous;
     const detections = HAS_DIGIT.test(text) ? detect(source, true) : [];
-    if (!detections.length) log?.note(node, 'no price seen');
+    const letters = word?.letters || [node];
+    if (log && !detections.length) letters.forEach(letter => log.note(letter, 'no price seen'));
     const current = {
-      node,
+      first: letters[0],
+      last: letters[letters.length - 1],
       text,
       startPrice: detections[0]?.start === source.indexOf(text) ? detections[0] : null,
       endPrice: detections[detections.length - 1]?.end === source.trimEnd().length ? detections[detections.length - 1] : null,
@@ -419,9 +431,13 @@ var PageScanner = (() => {
     const continuesNumber = previous && /^[.,]\d/.test(text) && /\d$/.test(previous.text);
     if (continuesNumber && detections[0]?.start <= source.indexOf(text) + 1) {
       detections.shift();
-      job.splits.push({ first: previous.node, second: node });
+      job.splits.push({ first: previous.last, second: current.first });
     }
-    if (detections.length && !isConverted(node)) job.found.push({ node, source, detections, index: job.read });
+    if (word) {
+      detections.forEach(({ start, end }) => job.splits.push({ first: letters[start], second: letters[end - 1] }));
+    } else if (detections.length && !isConverted(node)) {
+      job.found.push({ node, source, detections, index: job.read });
+    }
     for (const { sure, currencies, original } of detections) {
       if (!sure || currencies.length > 1) continue;
       page.noteCurrency(currencies[0]);
@@ -433,7 +449,7 @@ var PageScanner = (() => {
       if (code) nameCurrency(node, code, 'code');
     }
 
-    if (previous && belongsTogether(previous, current)) job.splits.push({ first: previous.node, second: node });
+    if (previous && belongsTogether(previous, current)) addPair(job, previous, current);
     // "129" | ",-" | "€": the sign belongs to a number that started earlier.
     if (previous && !previous.endPrice && ENDS_WITH_NUMBER.test(previous.text) && CENTS.test(text)) current.text = previous.text + text;
   }
@@ -448,6 +464,50 @@ var PageScanner = (() => {
     if (STARTS_WITH_NUMBER.test(text)) return !endPrice && CurrencyDetector.endsWithMark(previous.text);
     return ENDS_WITH_NUMBER.test(previous.text) && CurrencyDetector.startsWithMark(text);
   }
+
+  /** Is a text hidden by itself, while the other one can show? */
+  function isHiddenBeside(node, other) {
+    if (node.parentElement?.checkVisibility() !== false) return false;
+    for (let element = node.parentElement; element && !element.contains(other); element = element.parentElement) {
+      if (getComputedStyle(element).display === 'none') return true;
+    }
+    return false;
+  }
+
+  /** A hidden price, meant for another screen size or a script, must not take the "CAD" away from the one that shows. */
+  function addPair(job, previous, current) {
+    const pair = { first: previous.last, second: current.first };
+    const [number, mark] = (HAS_DIGIT.test(current.text) ? [current, previous] : [previous, current]).map(({ first }) => first);
+    const isHidden = isHiddenBeside(number, mark) && !isHiddenBeside(mark, number) && !!connection(pair.first, pair.second);
+    if (!isHidden) job.splits.push(pair);
+    else if (number === current.first) job.previous = previous; // the next text may be the one that shows
+  }
+
+  // ---------------------------------------------------------------------------
+  // Words that are spelled out, one letter in each element
+  // ---------------------------------------------------------------------------
+
+  const ENOUGH_LETTERS = /^(?:\d\d|.{3,})$/s; // "$" | "5" is a split price, "5" | "$" may be a rating and a price level
+  const MAX_LETTERS = 60; // "Pay now 1,299.00 kr", but not a whole paragraph
+
+  /**
+   * The word or number that a letter is a part of.
+   * @param {Map<Text, object|null>} words - what is known already. The site can change its letters, so only for one go.
+   * @returns {{ letters: Text[], text: string }|null}
+   */
+  function wordOf(node, words) {
+    if (sourceOf(node).length !== 1) return null;
+    if (!words.has(node)) {
+      const letters = SplitPrice.lettersAround(node, sourceOf);
+      const text = letters.map(sourceOf).join('');
+      const isWord = letters.length <= MAX_LETTERS && ENOUGH_LETTERS.test(text) && SplitPrice.isFlowing(letters, sourceOf, isConverted);
+      const word = isWord ? { letters, text } : null;
+      letters.forEach(letter => words.set(letter, word));
+    }
+    return words.get(node);
+  }
+
+  const shareWord = (first, second, words) => !!words.get(first) && words.get(first) === words.get(second);
 
   // ---------------------------------------------------------------------------
   // Prices split over several elements
@@ -505,19 +565,28 @@ var PageScanner = (() => {
     return next;
   }
 
+  const MAX_SKIPPED = 5;
+
   /** The texts around a pair that may belong to the same price: "-", "US", "$", "1", ",", "299", ".", "99" */
-  function gatherPieces(first, second) {
-    const nodes = [first, second];
-    for (let count = 0; count < 3; count++) {
-      const previous = nextText(nodes[0], 'previousNode');
-      if (!previous || !connection(previous, first)) break;
-      nodes.unshift(previous);
-    }
-    for (let count = 0; count < 5; count++) {
-      const next = nextText(nodes[nodes.length - 1], 'nextNode');
-      if (!next || !connection(second, next)) break;
-      nodes.push(next);
-    }
+  function gatherPieces(first, second, words) {
+    const lettersOf = node => wordOf(node, words)?.letters || [node];
+    const number = HAS_DIGIT.test(sourceOf(second)) ? second : first;
+    /** The next text in one direction. Texts that do not show together with the number are passed over. */
+    const nextPiece = (nodes, isForward) => {
+      let piece = nodes;
+      for (let skipped = 0; skipped <= MAX_SKIPPED; skipped++) {
+        const next = isForward ? nextText(piece[piece.length - 1], 'nextNode') : nextText(piece[0], 'previousNode');
+        if (!next || !(isForward ? connection(second, next) : connection(next, first))) return [];
+        piece = lettersOf(next);
+        if (isHiddenBeside(next, number) === isHiddenBeside(number, next)) return piece;
+      }
+      return [];
+    };
+
+    const nodes = [...lettersOf(first)];
+    if (!nodes.includes(second)) nodes.push(...lettersOf(second));
+    for (let count = 0; count < 3; count++) nodes.unshift(...nextPiece(nodes, false));
+    for (let count = 0; count < 5; count++) nodes.push(...nextPiece(nodes, true));
     return nodes;
   }
 
@@ -526,11 +595,11 @@ var PageScanner = (() => {
    * A number that has cents already does not go on. Digits outside of the element that holds the
    * price are another number: the "3" of a shopping cart next to "679,00 kr.".
    */
-  function touchesDigits(original, nodes, texts, first, last) {
+  function touchesDigits(original, nodes, texts, first, last, words) {
     let scope = nodes[first].parentElement;
     while (scope && !scope.contains(nodes[last])) scope = scope.parentElement;
     const isGlued = (left, right) => /\d$/.test(sourceOf(nodes[left])) && /^\d/.test(sourceOf(nodes[right])) &&
-      scope?.contains(nodes[left]) && scope.contains(nodes[right]) &&
+      !shareWord(nodes[left], nodes[right], words) && scope?.contains(nodes[left]) && scope.contains(nodes[right]) &&
       nodes[left].parentElement !== nodes[right].parentElement && !connection(nodes[left], nodes[right])?.acrossBlocks;
     if (last + 1 < nodes.length && /^\d+$/.test(texts[last + 1]) && !HAS_CENTS.test(original) && isGlued(last, last + 1)) return true;
     return first > 0 && /^\d{1,3}$/.test(texts[first - 1]) && /^\d(?:\d{2})?(?!\d)/.test(texts[first]) && isGlued(first - 1, first);
@@ -539,9 +608,11 @@ var PageScanner = (() => {
   const WRITTEN_LIKE_MONEY = /\d[.,]\d{2}(?!\d)|\d[.,:][-–—]|\d[.,'’ \u00a0\u202f]\d{3}(?!\d)/;
 
   /** Texts of different elements only seem to form a price more often than words of one text do. */
-  function isSuspiciousSplit({ original, symbol, currencies }, pieces, texts, nodes) {
+  function isSuspiciousSplit({ original, symbol, currencies }, pieces, texts, nodes, words) {
     const [first] = pieces;
-    if (touchesDigits(original, nodes, texts, first, pieces[pieces.length - 1])) return true;
+    const last = pieces[pieces.length - 1];
+    if (touchesDigits(original, nodes, texts, first, last, words)) return true;
+    if (shareWord(nodes[first], nodes[last], words)) return false;
     const markFirst = !/^[-+(]?\d/.test(original);
     if (/[$£¥￥฿₠-₿円元원]/.test(original)) {
       // "4.5" | "$" is a rating and a price level.
@@ -560,9 +631,13 @@ var PageScanner = (() => {
   }
 
   /** Read the texts of several elements as one. Null when that gives no price with both parts of the pair. */
-  function readPieces(nodes, first, second) {
-    const texts = nodes.map(node => sourceOf(node).trim());
-    const joined = SplitPrice.join(texts, index => SplitPrice.isRaised(nodes[index], nodes[index - 1]));
+  function readPieces(nodes, first, second, words) {
+    const texts = nodes.map(node => sourceOf(node).trim() || sourceOf(node)); // a word can have a space
+    const joined = SplitPrice.join(
+      texts,
+      index => SplitPrice.isRaised(nodes[index], nodes[index - 1]),
+      index => shareWord(nodes[index - 1], nodes[index], words),
+    );
     const detections = detect(joined.text);
     const main = detections.find((detection) => {
       const indexes = SplitPrice.touched(joined, detection);
@@ -574,25 +649,29 @@ var PageScanner = (() => {
   function convertSplit(job, { first, second }) {
     if (job.claimed.has(first) && job.claimed.has(second)) return null;
     if (!first.isConnected || !second.isConnected) return null;
-    const pair = log && `${sourceOf(first).trim()} | ${sourceOf(second).trim()}`;
+    const words = new Map();
+    const pair = log && [...new Set([first, second].map(node => wordOf(node, words)?.text || sourceOf(node).trim()))].join(' | ');
     const link = connection(first, second);
     if (!link) return leave(first, pair, 'too far from each other');
     if (belongsElsewhere(first, second, link.scope)) return leave(first, pair, 'the sign belongs to another number');
     if (isOffLimits(first) || isOffLimits(second)) return leave(first, pair, 'code, or a place to write');
 
-    const around = gatherPieces(first, second);
-    const reading = readPieces(around, first, second) ||
-      readPieces(around.filter(node => link.scope.contains(node)), first, second);
+    const around = gatherPieces(first, second, words);
+    const reading = readPieces(around, first, second, words) ||
+      readPieces(around.filter(node => link.scope.contains(node)), first, second, words);
     if (!reading) return leave(first, pair, 'no price when read together');
 
     const { nodes, texts, joined, detections, main } = reading;
     const pieces = SplitPrice.touched(joined, main);
-    if (pieces.every(index => isConverted(nodes[index]))) return null; // nothing changed since
-    if (pieces.some(index => job.claimed.has(nodes[index]))) return leave(first, pair, 'a part of another price');
-    if (isSuspiciousSplit(main, pieces, texts, nodes)) return leave(first, pair, 'does not look like one price');
-    if (detections.some(other => other !== main && (areRates(main, other) || areRates(other, main)))) {
-      return leave(first, pair, 'exchange rates');
+    const isDone = pieces.every(index => isConverted(nodes[index]));
+    if (pieces.some(index => job.claimed.has(nodes[index]))) return isDone ? null : leave(first, pair, 'a part of another price');
+    const isRate = detections.some(other => other !== main && (areRates(main, other) || areRates(other, main)));
+    if (isRate || isSuspiciousSplit(main, pieces, texts, nodes, words)) {
+      // What stands around it came later: "$" | "1" has become "$" | "1" | "8" | "0".
+      if (isDone) pieces.forEach(index => groups.has(nodes[index]) && release(groups.get(nodes[index])));
+      return leave(first, pair, isRate ? 'exchange rates' : 'does not look like one price');
     }
+    if (isDone) return null; // nothing changed since
     if (main.currencies.length === 1) page.noteCurrency(main.currencies[0]);
 
     // A second price in the same elements ("$" | "10 - 20") goes along.
@@ -953,40 +1032,48 @@ var PageScanner = (() => {
     observer?.takeRecords();
   }
 
-  const MAX_PIECE_LENGTH = 40;
   const ONLY_NUMBER = /^[\d.,'’\s–—-]+$/;
 
   /**
-   * What to read when these nodes are new. A text that is only a part of a price, like
+   * What to read when these nodes are new. A text that a price can go on from or into, like
    * "25" next to an old "$", is read with what is around it. A number alone is nothing.
    */
   function withSurroundings(nodes) {
     const roots = new Set();
+    const words = new Map();
     for (const node of nodes) {
       if (!node.isConnected) continue;
       const isText = node.nodeType === Node.TEXT_NODE;
-      const text = isText || isSmall(node) ? (isText ? sourceOf(node) : node.textContent).trim() : '';
-      if (!text || !isPiece(text)) roots.add(node);
-      else if (!isText || touchesCounterpart(node, text)) roots.add(widen(node));
+      if (!isText && !isSmall(node)) {
+        roots.add(node);
+        continue;
+      }
+      const letter = isText ? node : SplitPrice.letterIn(node, sourceOf);
+      const word = letter && wordOf(letter, words);
+      const text = (word ? word.text : isText ? sourceOf(node) : node.textContent).trim();
+      if (text && touchesPrice(word?.letters || [node], text)) roots.add(widen(node));
+      else if (word || !ONLY_NUMBER.test(text)) roots.add(node); // any letter leads to its whole word
     }
     return outermost(roots);
   }
 
-  function isPiece(text) {
-    if (text.length > MAX_PIECE_LENGTH) return false;
-    if (HAS_DIGIT.test(text)) return ONLY_NUMBER.test(text) || CENTS.test(text);
-    return CurrencyDetector.startsWithMark(text) || CurrencyDetector.endsWithMark(text);
+  /** Can the text before or after these new nodes belong to the same price? */
+  function touchesPrice(nodes, text) {
+    let last = nodes[nodes.length - 1];
+    while (last.lastChild) last = last.lastChild;
+    const previous = nextText(nodes[0], 'previousNode');
+    const next = nextText(last, 'nextNode');
+    if (ONLY_NUMBER.test(text) && (groups.has(previous) || groups.has(next))) return true;
+    return (!!previous && goesOn(sourceOf(previous).trim(), text)) || (!!next && goesOn(text, sourceOf(next).trim()));
   }
 
-  /** Does a sign stand next to this number, or a number next to this sign? */
-  function touchesCounterpart(node, text) {
-    const previous = nextText(node, 'previousNode');
-    const next = nextText(node, 'nextNode');
-    const before = previous ? sourceOf(previous).trim() : '';
-    const after = next ? sourceOf(next).trim() : '';
-    if (!HAS_DIGIT.test(text)) return ENDS_WITH_NUMBER.test(before) || STARTS_WITH_NUMBER.test(after);
-    return groups.has(previous) || groups.has(next) ||
-      (!!before && CurrencyDetector.endsWithMark(before)) || (!!after && CurrencyDetector.startsWithMark(after));
+  /** "$" | "40", "40" | "€", "$40" | "99", "$1.7" | "trillion", "CAD" | "$40": can a price go on from one text into the next? */
+  function goesOn(left, right) {
+    if (STARTS_WITH_NUMBER.test(right) && (/^[.,]$/.test(left) || CurrencyDetector.endsWithMark(left))) return true;
+    if (HAS_DIGIT.test(right) && CurrencyDetector.readCode(left)) return true;
+    if (CENTS.test(right) && /\d\s?€$/.test(left)) return true;
+    return ENDS_WITH_NUMBER.test(left) &&
+      (CENTS.test(right) || CurrencyDetector.startsWithMark(right) || CurrencyDetector.startsWithMultiplier(right));
   }
 
   function widen(node) {

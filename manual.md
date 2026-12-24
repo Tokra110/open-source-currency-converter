@@ -12,9 +12,10 @@ The popup offers two modes. The setting is `conversionMode`.
 ## Finding prices
 
 - `currency-detector.js` goes number by number and looks up the whole word or sign on each side in `currency-marks.js`. `judge` then says yes, no, or "needs proof" for that mark. The word lists alone never decide.
-- `page-context.js` holds what the page says about its currency: country domain, `<html lang>`, the currency a shop states for search engines, and prices without doubt that were already seen. It answers two questions: does this page use the currency (proof for `R`, `Ft`, `pounds`), and which dollar, yen or krone is meant.
+- `page-context.js` holds what the page says about its currency: country domain, `<html lang>`, the currency a shop states for search engines or names in its scripts (Shopify's checkout: in a `meta` element), and prices without doubt that were already seen. It answers two questions: does this page use the currency (proof for `R`, `Ft`, `pounds`), and which dollar, yen or krone is meant.
 - `null` as a currency means money without a rate (a Chilean peso), so the price stays. `undefined` means the page does not say, so the setting decides.
-- A code near a price ("CAD" next to the total) wins over the page, see `nearbyCurrency` in the scanner.
+- A code near a price ("CAD" next to the total) wins over the page, see `nearbyCurrency` in the scanner and `codeNearby` in `content.js`.
+- A selection is read the way the eye sees it: texts that touch on one line are one number (`looksLikeOne`).
 - Adding a mark or a rule: put the real text into `scripts/detector-examples.js` first, both the price and its look-alikes.
 
 ## Changing the page
@@ -23,6 +24,9 @@ The popup offers two modes. The setting is `conversionMode`.
 - One group belongs to each converted price: the text nodes, what the site wrote, and what we show. Everything is restored from that.
 - "Shorten long amounts" (`shortAmounts`, on by default) writes three digits and a letter (`formatShortAmount`), only for `ZERO_DECIMAL_CURRENCIES` and from 10,000 up. It does so where the full amount is over 1.5 times as long as the original and stands outside of a sentence, or where it crowds its box (`isCrowded`: it sticks out, pushes something out or starts a new line). `fitAll` checks that before the browser paints. The letters get smaller only when the short form does not fit either.
 - A split price ("$", "40", "99") puts the amount where the number started and empties the other texts. `split-price.js` has that logic.
+- Shopify's checkout and other sites that animate a number put every letter into an element of its own. `wordOf` reads these letters as one text, but only where they flow like a text (`isFlowing`). Digits on cards and the wheels of a counter stay as they are.
+- A hidden copy of a price, for another screen size, must not take the "CAD" away from the one that shows (`addPair`).
+- A new text is read together with the texts that its price can go on into (`withSurroundings`).
 - A scan reads all texts first and writes after that, in slices of 10 ms. New content gets up to 25 ms at once, so that its original price is never painted. A page that changes all the time falls back to idle time.
 - When a site writes to a converted text, the old amount stays until the new value settles (100 ms). A site that insists on its own text gets it.
 - Pages that React rendered on the server wait until they have loaded, at most 2 seconds, because React builds a page again when a text is not the one it expects.
@@ -71,7 +75,7 @@ store-listing/                     Chrome Web Store text, screenshots and icons
 Run all of them from the repo root: `for file in scripts/*.test.js; do node "$file"; done`.
 
 - `scripts/load.js` loads source files into Node without a browser. Mock a new global that a script needs there or in the test.
-- `browser.test.js` needs Chrome or Chromium (`CHROME_PATH` for another place). It serves the project on a local port and opens these pages: `layouts` (how shops build prices, and that everything can be put back), `changes` (a page that changes while it is open, checked frame by frame), `short` (long amounts in small places), `selection` (the tooltip and the settings), `report` (the debug mode) and `popup`. `node scripts/browser.test.js changes` runs one of them.
+- `browser.test.js` needs Chrome or Chromium (`CHROME_PATH` for another place). It serves the project on a local port and opens these pages: `layouts` (how shops build prices, and that everything can be put back), `layouts?late=...` (the same prices arriving after the page has loaded, in five ways, with the same result), `changes` (a page that changes while it is open, checked frame by frame), `short` (long amounts in small places), `selection` (the tooltip and the settings), `report` (the debug mode) and `popup`. `node scripts/browser.test.js changes` runs one of them.
 - `scripts/currency-detection-testbed.html` is a page for trying the extension by hand.
 
 ## Release

@@ -9,10 +9,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Prices that a page splits over several elements now convert as one in the common shop layouts, including raised cents, `129,-`, and a code or unit in an element of its own.
+- Prices that a page splits over several elements now convert as one in the common shop layouts, including raised cents, `129,-`, a code or unit in an element of its own, and numbers with one element for each digit, such as the total of a Shopify checkout.
 - Ranges such as `$10-20` or `10 to 20 euros`, amounts written with millions or billions in many languages, and currency names with endings are recognized.
 - Prices without any currency mark, such as `899,-` or `899:-`, convert on sites from the countries that write them that way.
-- The country of a site, its language, and the currency a shop states for search engines now tell which dollar, yen, or krone a bare symbol means. The default from the settings applies when the page does not say.
+- The country of a site, its language, and the currency a shop states for search engines, in its scripts, or in its Shopify checkout now tell which dollar, yen, or krone a bare symbol means. A selected price also takes the code next to it. The default from the settings applies when the page does not say.
 - Old prices in Bulgarian lev and Croatian kuna convert with their fixed euro rates.
 - Long amounts in forint, yen, won, rupiah, and króna get shorter where they are much longer than the original price or do not fit: `283,636 Ft` becomes `284k Ft`. The full amount shows on hover, and **Shorten long amounts** in the settings turns this off.
 - A debug mode that records what happens to the prices of a page, and a button in the popup that saves the record as a file, for reporting a problem.
@@ -33,6 +33,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Fixed `$0.075` being read as 75, the second price of `$10 - $20` as negative, and sale prices as one number.
 - Fixed labels disappearing from charts and fields disappearing from forms next to a price.
 - Fixed prices staying unconverted next to the item count of a shopping cart.
+- Fixed a selected total being read as its first digit, `CAD 180.00` as 1 CAD, where every digit has an element of its own.
+- Fixed prices staying unconverted when they appear in place of another text, such as the shipping costs once an address is entered.
 
 ## [1.3.3] - 2026-07-25
 

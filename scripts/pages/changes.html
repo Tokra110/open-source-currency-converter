@@ -5,6 +5,10 @@
   <title>A page that changes while it is open</title>
   <style>
     .box { overflow: hidden; white-space: nowrap; font: 16px monospace; }
+    .cards > span { padding: 0 5px; }
+    .flying > span { display: inline-block; animation: fly-in 0.4s backwards; }
+    .flying > span:nth-child(2n) { animation-delay: 0.1s; }
+    @keyframes fly-in { from { opacity: 0; transform: translateY(100%); } }
   </style>
 </head>
 <body>
@@ -24,6 +28,10 @@
    * for cases where only the end counts. `site` is what has to be there once the
    * extension is switched off.
    */
+  const letters = text => [...text].map(letter => `<span>${letter}</span>`).join('');
+  /** The total of a Shopify checkout: a code, the amount for browsers without animations, and the amount letter by letter. */
+  const total = amount => `<small>CAD</small><b hidden>${amount}</b><b><span class="flying">${letters(amount)}</span></b>`;
+
   const scenarios = {
     'new amount in the same text': {
       html: '$10.00',
@@ -123,6 +131,18 @@
       screens: ['3,273 Ft'],
       site: '$10',
     },
+    'a price in place of a text': {
+      html: 'Shipping <span>Enter your address</span> <b>Total</b>',
+      act: (item, [, text]) => { text.nodeValue = '25,00 $'; },
+      screens: ['Shipping 8,182 Ft Total'],
+      site: 'Shipping 25,00 $ Total',
+    },
+    'a short price in place of a text': {
+      html: 'Shipping <span>Free</span> <b>Total</b>',
+      act: (item, [, text]) => { text.nodeValue = '€25'; },
+      screens: ['Shipping 9,000 Ft Total'],
+      site: 'Shipping €25 Total',
+    },
     'the amount comes late': {
       html: '<span>$</span><span></span>',
       act: (item) => { item.lastChild.textContent = '40'; },
@@ -141,6 +161,83 @@
       shown: '9,000 Ft',
       site: '$40 CAD',
     },
+
+    'a total that comes late': {
+      html: '',
+      act: async (item) => {
+        await wait(700);
+        item.innerHTML = '<div><b>Total</b> <span></span></div>';
+        await wait(700);
+        item.querySelector('span').innerHTML = total('180,00 $');
+      },
+      screens: ['', 'Total', 'Total 40,500 Ft'],
+      site: 'Total CAD180,00 $',
+    },
+    'a total that comes letter by letter': {
+      html: '<small>CAD</small><b></b>',
+      act: async (item) => {
+        for (const letter of '18.00') {
+          item.lastChild.insertAdjacentHTML('beforeend', letters(letter));
+          await wait(40);
+        }
+      },
+      shown: '4,050 Ft',
+      site: 'CAD18.00',
+    },
+    'digits on cards that come one by one': {
+      html: '<p class="cards"></p>',
+      act: async (item) => {
+        for (const letter of '$180') {
+          item.firstChild.insertAdjacentHTML('beforeend', letters(letter));
+          await wait(40);
+        }
+      },
+      shown: '$180',
+      site: '$180',
+    },
+    'a total that was hidden': {
+      html: `<p hidden>${total('180,00 $')}</p>`,
+      act: (item) => { item.firstChild.hidden = false; },
+      screens: ['40,500 Ft'],
+      site: 'CAD180,00 $',
+    },
+    'a new total in the same letters': {
+      html: total('180,00 $'),
+      act: (item) => {
+        item.querySelector('[hidden]').firstChild.nodeValue = '249,00 $';
+        [...'249,00 $'].forEach((letter, index) => { item.querySelectorAll('.flying > span')[index].firstChild.nodeValue = letter; });
+      },
+      screens: ['40,500 Ft', '56,025 Ft'],
+      site: 'CAD249,00 $',
+    },
+    'a new total with more letters': {
+      html: total('180,00 $'),
+      act: (item) => {
+        const place = item.querySelector('.flying');
+        place.insertAdjacentHTML('beforeend', letters('00'));
+        [...'1 249,00 $'].forEach((letter, index) => { place.children[index].firstChild.nodeValue = letter; });
+      },
+      screens: ['281,025 Ft'],
+      site: 'CAD1 249,00 $',
+    },
+    'a new total with fewer letters': {
+      html: total('180,00 $'),
+      act: (item) => {
+        const place = item.querySelector('.flying');
+        [...'9,50 $'].forEach((letter, index) => { place.children[index].firstChild.nodeValue = letter; });
+        place.lastChild.remove();
+        place.lastChild.remove();
+      },
+      screens: ['2,138 Ft'],
+      site: 'CAD9,50 $',
+    },
+    'a new total in new letters': {
+      html: total('180,00 $'),
+      act: (item) => { item.querySelector('.flying').innerHTML = letters('249,00 $'); },
+      screens: ['56,025 Ft'],
+      site: 'CAD249,00 $',
+    },
+
     // More than fits into one frame, so it comes after the others.
     'a long list at once': {
       html: '',

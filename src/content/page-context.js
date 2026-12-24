@@ -179,13 +179,14 @@ var PageContext = (() => {
     return [...found];
   }
 
-  /** The currency that a shop's own scripts name, when they agree on one. */
+  /** The currency that a shop's own data name, when they agree on one. Shopify's checkout has them in a meta element. */
   function guessCurrencyFromScripts(root) {
     const counts = new Map();
     let total = 0;
     let length = 0;
-    for (const script of root.querySelectorAll('script:not([src])')) {
-      const text = script.textContent;
+    const data = [...root.querySelectorAll('meta[name="serialized-graphql"]')].map(meta => meta.content.slice(0, MAX_SCRIPT_LENGTH));
+    const scripts = [...root.querySelectorAll('script:not([src])')].map(script => script.textContent);
+    for (const text of [...data, ...scripts]) {
       if (text.length > MAX_SCRIPT_LENGTH || !/currency/i.test(text)) continue;
       length += text.length;
       if (length > MAX_SCRIPTS_LENGTH) break;

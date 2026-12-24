@@ -67,10 +67,20 @@ async function waitFor(condition, ms = 3000) {
   while (!condition() && performance.now() < end) await wait(20);
 }
 
-/** The text of a node as a reader sees it, shadow roots included. */
+/** The text of a node as a reader sees it, with shadow roots and without what has the attribute "hidden". */
 function textOf(node) {
-  const read = child => (child.nodeType === Node.TEXT_NODE ? child.nodeValue : [...(child.shadowRoot || child).childNodes].map(read).join(''));
+  const readAll = element => [...(element.shadowRoot || element).childNodes].filter(child => !child.hidden).map(read).join('');
+  const read = child => (child.nodeType === Node.TEXT_NODE ? child.nodeValue : readAll(child));
   return read(node).replace(/\s+/g, ' ').trim();
+}
+
+/** Put every letter of a text into an element of its own, the way sites do that animate their numbers. */
+function spellOut(element, text = element.textContent, tag = 'span') {
+  element.replaceChildren(...[...text].map((letter) => {
+    const child = document.createElement(tag);
+    child.textContent = letter;
+    return child;
+  }));
 }
 
 const results = [];

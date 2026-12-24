@@ -48,6 +48,21 @@ for (const [facts, mark, expected] of [
   assert.strictEqual(page.resolve(mark), expected, `${mark.symbol} on ${JSON.stringify(facts)}`);
 }
 
+// The data of a shop: in its scripts, in the checkout of Shopify, for search engines. They have to agree.
+const code = currency => `{"amount":"14.0","currencyCode":"${currency}"}`;
+for (const [elements, expected] of [
+  [{ 'script:not([src])': [{ textContent: code('CAD') }] }, 'CAD'],
+  [{ 'meta[name="serialized-graphql"]': [{ content: code('CAD') + ' '.repeat(400000) }] }, 'CAD'],
+  [{ 'script:not([src])': [{ textContent: code('CAD') + ' '.repeat(400000) }] }, undefined],
+  [{ 'script:not([src])': [{ textContent: code('CAD') + code('USD') }] }, undefined],
+  [{ 'script[type="application/ld+json"]': [{ textContent: '{"priceCurrency":"AUD"}' }], 'script:not([src])': [{ textContent: code('CAD') }] }, 'AUD'],
+  [{}, undefined],
+]) {
+  const root = { documentElement: { lang: 'en' }, querySelectorAll: selector => elements[selector] || [] };
+  const page = PageContext.fromDocument(root, { hostname: 'shop.example', href: 'https://shop.example/' });
+  assert.strictEqual(page.resolve(DOLLAR), expected, Object.keys(elements).join());
+}
+
 // Country domains that sites elsewhere use for their looks.
 for (const [hostname, country] of [
   ['www.shop.hu', 'HU'], ['shop.co.uk', 'GB'], ['get.co', null], ['shop.com.co', 'CO'], ['shop.co.id', 'ID'],

@@ -2,9 +2,11 @@
 <!--
   How sites build their prices. `data-shown` is what a reader has to see after the
   conversion to forint, `data-same` marks a case that must not change. Class "hidden"
-  is text for screen readers.
+  is text for screen readers, the attribute "hidden" is for another screen size, and
+  `data-hidden` is what these show. The texts of class "letters" are spelled out, one element for each letter.
 
   Each case is a list item right under the body, so that it cannot influence the next one.
+  layouts.html?late=texts brings all of them after the page has loaded. The result has to be the same.
 -->
 <html lang="en">
 <head>
@@ -13,6 +15,11 @@
   <style>
     .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
     .raised { vertical-align: 0.65ex; }
+    .cards > span { display: inline-block; padding: 0 5px; }
+    .cells > span { display: inline-block; width: 1ch; }
+    .wheel { display: inline-block; height: 1.2em; overflow: hidden; }
+    .wheel > span { display: block; }
+    .cents > span + span + span { font-size: 60%; vertical-align: top; }
   </style>
 </head>
 <body>
@@ -127,11 +134,35 @@
 <li class="case" data-same><div><a>1</a><a>2</a><a>3</a><a>Next</a></div></li>
 <li class="case" data-same><div><span>12</span>:<span>30</span>:<span>99</span></div></li>
 <li class="case" data-same><div><span>Prices in EUR</span><span>2 items</span></div></li>
-<li class="case" data-same><div><span>1</span><span>2</span><span>9</span> <span>USD</span></div></li>
+<li class="case" data-same><div><span>1</span> <span>2</span> <span>9</span> <span>USD</span></div></li>
+<li class="case" data-same><div><i>1</i><i><u>2</u></i><u><i>9</i><i></i></u> <span>USD</span></div></li>
 <li class="case" data-shown="3365,472 Ft"><a><span>3</span><span><span>5.076<span>,00</span></span> <span>lei</span></span></a></li>
 <li class="case" data-shown="1256,847 Ft 50,986 Ft"><button><b>12</b><span><del><i>679,00 <u>zł</u></i></del> <ins><i>609,00 <u>zł</u></i></ins></span></button></li>
 <li class="case" data-same><ul><li>10</li><li>EUR</li></ul></li>
 <li class="case" data-same><table><tr><td>$</td><td>12.00</td></tr></table></li>
+
+<!-- Numbers that are spelled out. The first is the total of a Shopify checkout. -->
+<li class="case" data-shown="40,500 Ft" data-hidden="40,500 Ft"><div><abbr><small>CAD</small></abbr><strong hidden><span>180,00 $</span></strong><strong><span><span class="letters">180,00 $</span></span></strong></div></li>
+<li class="case" data-shown="40,500 Ft" data-hidden="40,500 Ft"><div><abbr><small>CAD</small></abbr><strong class="hidden"><span>180,00 $</span></strong><strong><span class="letters">180,00 $</span></strong></div></li>
+<li class="case" data-shown="" data-hidden="40,500 Ft"><div hidden><small>CAD</small> <span class="letters">$180.00</span></div></li>
+<li class="case" data-shown="40,500 Ft"><div><small>CAD</small> <span class="letters">180.00</span></div></li>
+<li class="case" data-shown="58,909 Ft"><div><span class="letters">$180.00</span></div></li>
+<li class="case" data-shown="Pay now 425,127 Ft"><button><span class="letters">Pay now $1,299.00</span></button></li>
+<li class="case" data-shown="40,664 Ft/mnd"><p lang="no"><span class="letters">1 299,00 NOK</span><i>/mnd</i></p></li>
+<li class="case" data-shown="42,218 Ft"><div><span class="letters">129</span> <span>USD</span></div></li>
+<li class="case" data-shown="42,218 Ft"><div><span class="letters">129</span> <span class="letters">USD</span></div></li>
+<li class="case" data-shown="3,273 Ft to 6,545 Ft"><p class="letters">$10 to $20</p></li>
+<li class="case" data-shown="2 x 1,800 Ft"><p class="letters">2 x 5 €</p></li>
+<li class="case" data-same><p class="letters">Room 12, floor 3</p></li>
+<li class="case" data-same><p class="letters cards">$180.00</p></li>
+<li class="case" data-same><p class="letters cells">$180.00</p></li>
+<li class="case" data-same><p class="letters cents">$1899</p></li>
+<li class="case" data-same><div><span>$</span><span class="wheel letters">456</span><span class="wheel letters">0123456789</span></div></li>
+
+<!-- The "CAD" belongs to the price that shows, not to its hidden twin -->
+<li class="case" data-shown="40,500 Ft" data-hidden="40,500 Ft"><div><small>CAD</small><b hidden>$180.00</b><b>$180.00</b></div></li>
+<li class="case" data-shown="CAD 180.00" data-hidden="180.00"><div><small>CAD</small><b hidden>180.00</b> <u><button>180.00</button></u></div></li>
+<li class="case" data-shown="14,400 Ft"><div><small hidden>EUR</small> <b>40,00</b></div></li>
 
 <!-- Exchange rates -->
 <li class="case" data-same><p>EUR 383,12 USD 348,29 GBP 450,72</p></li>
@@ -165,20 +196,54 @@
   for (const item of cases) {
     if (item.dataset.texts) item.firstChild.append(...item.dataset.texts.split('|'));
   }
+  document.querySelectorAll('.letters').forEach(item => spellOut(item));
 
   const seen = (item) => {
     const copy = item.cloneNode(true);
     copy.querySelectorAll('.hidden').forEach(element => element.remove());
     return textOf(copy);
   };
-  const hidden = item => [...item.querySelectorAll('.hidden')].map(textOf).join('');
+  const hidden = item => [...item.querySelectorAll('.hidden, [hidden]')].map(textOf).join('');
+
+  function replaceTexts(item, placeholder) {
+    const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) texts.push([walker.currentNode, walker.currentNode.nodeValue]);
+    texts.forEach(([node]) => { node.nodeValue = placeholder; });
+    return () => texts.forEach(([node, text]) => { node.nodeValue = text; });
+  }
+
+  /** How sites bring their prices late. Each empties an item and returns the function that fills it again. */
+  const lateWays = {
+    elements: (item) => {
+      const nodes = [...item.childNodes];
+      item.replaceChildren();
+      return () => item.append(...nodes);
+    },
+    texts: item => replaceTexts(item, ''),
+    'other-texts': item => replaceTexts(item, 'soon'),
+    'new-texts': (item) => {
+      const texts = [...item.querySelectorAll('*')].filter(({ childNodes: [first, second] }) => first?.nodeType === Node.TEXT_NODE && !second)
+        .map(element => [element, element.textContent]);
+      texts.forEach(([element]) => element.replaceChildren());
+      return () => texts.forEach(([element, text]) => { element.textContent = text; });
+    },
+    style: (item) => {
+      item.hidden = true;
+      return () => { item.hidden = false; };
+    },
+  };
 
   report(async () => {
     await wait(100);
     const before = cases.map(item => ({ seen: seen(item), html: item.innerHTML }));
     const count = document.querySelectorAll('*').length;
+    const late = new URLSearchParams(location.search).get('late');
+    const fillers = late ? cases.map(lateWays[late]) : [];
 
     changeSettings({ conversionMode: 'auto' });
+    if (late) await wait(200);
+    fillers.forEach(fill => fill());
     await waitFor(() => PageScanner.getReplacementCount() > 0);
     await wait(500);
     cases.forEach((item, index) => {

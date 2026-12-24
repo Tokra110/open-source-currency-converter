@@ -3,6 +3,12 @@
 <head>
   <meta charset="utf-8">
   <title>Selecting a price</title>
+  <style>
+    .row { display: flex; }
+    .cards > span { display: inline-block; margin: 0 2px; padding: 0 6px; }
+    .wheel { display: inline-block; height: 1.2em; overflow: hidden; }
+    .wheel > span { display: block; }
+  </style>
 </head>
 <body>
 <p id="dollar">It costs $10.00 today</p>
@@ -11,6 +17,15 @@
 <p id="canadian">CA$20</p>
 <p id="pounds">He paid 20 pounds</p>
 <p id="long"></p>
+
+<!-- Numbers that are spelled out, one letter in each element. The first is the total of a Shopify checkout. -->
+<div id="total" class="row"><b>Total</b> <div class="row"><abbr><small>CAD</small></abbr><strong hidden><span>180,00 $</span></strong><strong id="amount"><span class="letters">180,00 $</span></strong></div></div>
+<div id="thousands"><span class="letters">1 299,00 kr</span></div>
+<div id="boxes" class="row">1.299,00 €</div>
+<div id="cards" class="cards letters">129 €</div>
+<div id="counter">$<span class="wheel letters">0123456789</span><span class="wheel letters">0123456789</span></div>
+<div id="quantity"><span>2</span> <span>500 €</span></div>
+<div id="switch"><a>USD</a> <a>CAD</a> <b id="unclear">$20.00</b></div>
 <input id="input" value="$33.00">
 
 <script src="helpers.js"></script>
@@ -30,6 +45,9 @@
     await wait(TIMING.DEBOUNCE_MS + 150);
     return shown();
   }
+
+  document.querySelectorAll('.letters').forEach(item => spellOut(item));
+  spellOut(element('boxes'), element('boxes').textContent, 'div');
 
   report(async () => {
     await wait(100);
@@ -55,6 +73,15 @@
     check('no price', await select('none'), null);
     element('long').textContent = `$10 ${'word '.repeat(100)}`;
     check('a long text', await select('long'), null);
+
+    check('a number that is spelled out', await select('total'), ['180.00 CAD', '40,500 HUF']);
+    check('the code next to the selection', await select('amount'), ['180.00 CAD', '40,500 HUF']);
+    check('two codes next to it', await select('unclear'), ['20.00 USD', '6,545 HUF']);
+    check('a space between the letters', (await select('thousands'))?.[0], '1,299.00 SEK');
+    check('letters in blocks', (await select('boxes'))?.[0], '1,299.00 EUR');
+    check('digits on cards', (await select('cards'))?.[0], '129.00 EUR');
+    check('a counter that turns', await select('counter'), null);
+    check('a number that stands apart', (await select('quantity'))?.[0], '500.00 EUR');
     getSelection().removeAllRanges();
     element('input').select();
     await wait(TIMING.DEBOUNCE_MS + 150);
