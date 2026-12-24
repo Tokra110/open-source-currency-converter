@@ -39,7 +39,7 @@ There is no build step. Chrome loads the project source directly.
 Select the extension icon to open the popup.
 
 - **On/Off:** Switch the extension on or off everywhere.
-- **Convert to:** The tag shows the target currency and what a euro and a dollar are worth. Select it to search for another currency by name, code, or sign. The tag is yellow where prices are converted and grey where they are not.
+- **Convert to:** The tag shows the target currency and what a euro and a dollar are worth. **Change** opens the list of currencies, with a search by name, code, or sign. The tag is yellow where prices are converted and grey where they are not.
 - **The whole page** or **Only what I select:** Choose what is converted.
 - **On this site:** Switch conversion on or off for the current top-level site and all its frames.
 - **Update:** Refresh the ECB rates, at most once a minute.

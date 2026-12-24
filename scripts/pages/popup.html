@@ -41,7 +41,20 @@
 
   async function checkMain() {
     check('the tag', textOf(element('openCurrencies')).replace(/\u00a0/g, ' '), 'Convert to Change HUFFt Hungarian forint 1 € = 360 Ft1 $ = 327.27 Ft');
-    check('the main view', [view(), height(), fits()], ['mainView', 490, true]);
+    check('the main view', [view(), fits()], ['mainView', true]);
+
+    // No empty space, no jump when it opens, and no scroll bar at a zoom of 125 %, where Chrome shows 480 pixels.
+    const whole = height();
+    check('ends with its last row', [Math.round(document.querySelector('footer').getBoundingClientRect().bottom), whole <= 480], [whole, true]);
+    document.body.classList.add('loading');
+    check('opens in this height', height(), whole);
+    document.body.classList.remove('loading');
+    const { height: rowHeight } = element('siteRow').getBoundingClientRect();
+    element('siteRow').hidden = true;
+    check('is shorter on a page without a site', [Math.round(whole - rowHeight - height()), fits()], [0, true]);
+    element('siteRow').hidden = false;
+    const button = document.querySelector('.tag-change');
+    check('Change looks like a button', [textOf(button), getComputedStyle(button).backgroundColor, button.offsetHeight], ['Change', 'rgb(0, 0, 0)', 32]);
     check('on for this site', [textOf(element('siteHostname')), element('siteEnabled').checked, document.body.classList.contains('is-off')], ['shop.example', true, false]);
     check('the time of the rates', /^Updated today at \d/.test(textOf(element('ratesStatus'))), true);
     check('the mode', [element('modeAuto').checked, element('modeInteractive').checked], [false, true]);
@@ -64,7 +77,9 @@
   }
 
   async function checkCurrencies() {
+    const before = height();
     element('openCurrencies').click();
+    check('the window keeps its height', height(), before);
     const row = element('currency-HUF').getBoundingClientRect();
     check('the list opens at the current currency', [view(), document.activeElement.id, row.top > 100 && row.bottom < height(), fits()], ['currencyView', 'currencySearch', true, true]);
     check('which is marked', [...document.querySelectorAll('#currencyList [aria-selected="true"]')].map(textOf), ['FtHungarian forintHUF']);
@@ -73,7 +88,7 @@
     check('Back is the row on top of the list', [textOf(element('listBack')), element('currencyList').getBoundingClientRect().top - back.bottom, back.height === row.height, back.left === row.left],
       ['Back', 0, true, true]);
     element('listBack').click();
-    check('and leads to the main view', [view(), document.activeElement.id, settingsNow().targetCurrency], ['mainView', 'openCurrencies', 'HUF']);
+    check('and leads to the main view', [view(), document.activeElement.id, settingsNow().targetCurrency, height()], ['mainView', 'openCurrencies', 'HUF', before]);
     element('openCurrencies').click();
 
     type('dollar');

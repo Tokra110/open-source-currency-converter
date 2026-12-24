@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="popup.css">
 </head>
 
-<body>
+<body class="loading">
     <main id="mainView" class="view">
         <header class="bar">
             <img class="logo" src="../../icons/icon.svg" alt="" width="34" height="34">
@@ -28,7 +28,7 @@
         <div id="controls">
             <button id="openCurrencies" class="tag" type="button">
                 <span class="tag-top">Convert to
-                    <span class="tag-change">Change
+                    <span class="tag-change"><span>Change</span>
                         <svg viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" d="m4 1.5 4.5 4.5L4 10.5" /></svg>
                     </span>
                 </span>
@@ -42,7 +42,7 @@
                 <label class="mode">
                     <input type="radio" id="modeAuto" name="conversionMode" value="auto">
                     <span class="title">The whole page</span>
-                    <span class="hint">Prices change as the page loads. Hover over one to see the original.</span>
+                    <span class="hint">Hover over a price to see the original.</span>
                 </label>
                 <label class="mode">
                     <input type="radio" id="modeInteractive" name="conversionMode" value="interactive">
@@ -51,7 +51,7 @@
                 </label>
             </fieldset>
 
-            <label id="siteRow" class="row" hidden>
+            <label id="siteRow" class="row">
                 <span class="row-text">
                     <span class="title">On this site</span>
                     <span class="hint" id="siteHostname"></span>

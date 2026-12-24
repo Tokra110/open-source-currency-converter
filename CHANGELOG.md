@@ -23,7 +23,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - New look, made like a price tag. The icon is now solid yellow with a black euro sign, so it stands out on light and dark toolbars, and every size of it is drawn separately to stay sharp.
 - The popup shows the chosen currency on a large tag, together with what a euro and a dollar are worth. The tag turns grey where prices are not converted. The popup also follows the dark mode of the system.
 - The two modes have clearer names: **The whole page** (was Hybrid) and **Only what I select** (was Interactive).
-- The target currency is chosen from one list, with a search by name, code, or sign, and **Back** as its first row.
+- **Change** on the tag opens one list of all currencies, with a search by name, code, or sign, and **Back** as its first row.
 - The tooltip for a selected price is now a price tag with larger text that points at the selection, and the styles of a page no longer change it.
 - Prices now change in place without any animation. Only the text of a price changes, nothing is added to the page, and switching off restores every text exactly.
 - Marks that also mean something else, such as `R`, `RM`, `TL`, `Ft`, or `pounds`, convert only when the page shows that it uses that currency.

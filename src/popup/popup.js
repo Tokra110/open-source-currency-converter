@@ -61,6 +61,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     await Promise.all([loadRates(), findSite()]);
     render();
+    document.body.classList.remove('loading');
 
     // ---------------------------------------------------------------------------
     // Settings
@@ -152,6 +153,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ---------------------------------------------------------------------------
 
     function show(view, focused) {
+        const height = Math.min(document.body.offsetHeight, window.innerHeight);
+        document.body.style.height = view === 'mainView' ? '' : `${height}px`;
         document.querySelectorAll('.view').forEach((item) => { item.hidden = item.id !== view; });
         focused.focus();
     }
