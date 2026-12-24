@@ -12,6 +12,7 @@
    * functions. `page` answers for the frames of the page that is open behind it.
    */
   const page = { frames: null };
+  delete stored.sync.settings.shortAmounts; // somebody who has never seen this switch
   const files = [];
   const contents = [];
 
@@ -53,10 +54,11 @@
       check('the site', textOf(element('siteHostname')), 'shop.example');
       check('no report without the debug mode', [element('reportSection').checkVisibility(), document.body.clientHeight], [false, 390]);
 
+      check('short amounts are on from the start', element('shortAmounts').checked, true);
       element('shortAmounts').click();
       element('debugMode').click();
       await wait(200);
-      check('both switches are saved', [settingsNow().shortAmounts, settingsNow().debugMode, settingsNow().targetCurrency], [true, true, 'HUF']);
+      check('both switches are saved', [settingsNow().shortAmounts, settingsNow().debugMode, settingsNow().targetCurrency], [false, true, 'HUF']);
       check('now there is a report', [element('reportSection').checkVisibility(), document.body.clientHeight > 390], [true, true]);
       const [main, section, footer] = ['main', '#reportSection', 'footer'].map(part => document.querySelector(part).getBoundingClientRect());
       check('nothing covers it', main.bottom <= section.top && section.bottom <= footer.top && footer.bottom <= document.body.clientHeight, true);

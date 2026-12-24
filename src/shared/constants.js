@@ -249,7 +249,7 @@ var DEFAULT_SETTINGS = {
   conversionMode: 'auto', // 'auto' (wholescan) or 'interactive' (tooltip)
   theme: 'system', // 'system', 'light', 'dark'
   disabledDomains: [], // List of domains where extension is disabled
-  shortAmounts: false, // Write 283,636 Ft as 284k Ft where the whole amount is too long
+  shortAmounts: true, // Write 283,636 Ft as 284k Ft where the whole amount is too long
   disableAnimations: false, // Show the popup and the tooltip without motion
   debugMode: false // Record what happens to the prices, for a report from the popup
 };

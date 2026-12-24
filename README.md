@@ -14,7 +14,7 @@ A privacy-focused Manifest V3 Chrome extension that finds currency amounts on we
 - Converts prices that a page splits over several elements, and prices in embedded frames and open shadow roots.
 - Works out from the page what an ambiguous symbol such as `$`, `¥`, or `kr` means, and lets you choose the default when the page does not say.
 - Keeps input detection and converted-value display formats separate.
-- Can shorten long amounts, such as `283,636 Ft` to `284k Ft`, where the full amount does not fit.
+- Shortens long amounts, such as `283,636 Ft` to `284k Ft`, where the full amount does not fit.
 - Copies converted values from the selection tooltip.
 - Disables the extension on individual sites.
 - Changes prices in place, without motion and without touching the layout of the page.
@@ -41,7 +41,7 @@ Select the extension icon to open the popup.
 - **Convert to:** Search for and select the target currency.
 - **Currency recognition:** Choose what ambiguous symbols mean when the page does not say.
 - **Number formats:** Configure how source prices are read and converted values are displayed.
-- **Shorten long amounts:** Write amounts in forint, yen, won, rupiah, or króna with `k` or `M` where the full amount is much longer than the original price or does not fit. Sentences keep the full amount, and hovering always shows it.
+- **Shorten long amounts:** On by default. Writes amounts in forint, yen, won, rupiah, or króna with `k` or `M` where the full amount is much longer than the original price or does not fit. Sentences keep the full amount, and hovering always shows it.
 - **Disable animations:** Show the popup and the selection tooltip without motion.
 - **Debug mode:** Record what happens to the prices of each page. See [Reporting a problem](#reporting-a-problem).
 - **Disabled sites:** Review and re-enable sites from one list.

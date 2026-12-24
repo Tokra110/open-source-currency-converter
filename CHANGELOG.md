@@ -14,7 +14,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Prices without any currency mark, such as `899,-` or `899:-`, convert on sites from the countries that write them that way.
 - The country of a site, its language, and the currency a shop states for search engines now tell which dollar, yen, or krone a bare symbol means. The default from the settings applies when the page does not say.
 - Old prices in Bulgarian lev and Croatian kuna convert with their fixed euro rates.
-- An option to shorten long amounts in forint, yen, won, rupiah, and króna: `283,636 Ft` becomes `284k Ft` where it is much longer than the original price or does not fit. The full amount shows on hover.
+- Long amounts in forint, yen, won, rupiah, and króna get shorter where they are much longer than the original price or do not fit: `283,636 Ft` becomes `284k Ft`. The full amount shows on hover, and **Shorten long amounts** in the settings turns this off.
 - A debug mode that records what happens to the prices of a page, and a button in the popup that saves the record as a file, for reporting a problem.
 
 ### Changed

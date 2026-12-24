@@ -5,6 +5,7 @@ const { load } = require('./load.js');
 const context = load(['src/shared/constants.js']);
 
 assert.strictEqual(context.DEFAULT_SETTINGS.outputFormat, 'smart');
+assert.strictEqual(context.DEFAULT_SETTINGS.shortAmounts, true);
 assert.strictEqual(context.resolveOutputLocale('smart', 'hu-HU'), 'hu-HU');
 assert.strictEqual(context.resolveOutputLocale('us', 'hu-HU'), 'en-US');
 assert.strictEqual(context.resolveOutputLocale('eu', 'en-US'), 'de-DE');

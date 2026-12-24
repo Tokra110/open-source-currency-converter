@@ -8,9 +8,14 @@ const RATES = {
   JPY: 160, CNY: 8, BRL: 6, INR: 95, MXN: 20, PHP: 65, ZAR: 20,
 };
 
-// Interactive at first, so that a page can note its texts before anything changes.
+// Interactive at first, so that a page can note its texts before anything changes. Whole
+// amounts, because short.html is the page for the short ones.
 const stored = {
-  sync: { settings: { conversionMode: 'interactive', targetCurrency: 'HUF', outputFormat: 'us', theme: 'light', disableAnimations: true } },
+  sync: {
+    settings: {
+      conversionMode: 'interactive', targetCurrency: 'HUF', outputFormat: 'us', shortAmounts: false, theme: 'light', disableAnimations: true,
+    },
+  },
   local: { rates: RATES, ratesTimestamp: new Date().toISOString() },
 };
 const calls = { sync: 0, local: 0, messages: [] };
